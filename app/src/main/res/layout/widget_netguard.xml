@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#0D1117"
+    android:orientation="vertical"
+    android:padding="14dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/widget_title"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="NetGuard Pro"
+            android:textColor="#58A6FF"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/widget_score"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="#161B22"
+            android:paddingHorizontal="8dp"
+            android:paddingVertical="3dp"
+            android:text="Score: --"
+            android:textColor="#E6EDF3"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/widget_target"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:text="No scans recorded yet"
+        android:textColor="#E6EDF3"
+        android:textSize="13sp" />
+
+    <TextView
+        android:id="@+id/widget_subtitle"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="2dp"
+        android:layout_weight="1"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:text="Tap Scan Now for quick top-20 audit"
+        android:textColor="#8B949E"
+        android:textSize="11sp" />
+
+    <Button
+        android:id="@+id/widget_scan_button"
+        android:layout_width="match_parent"
+        android:layout_height="38dp"
+        android:backgroundTint="#58A6FF"
+        android:text="Scan Now"
+        android:textAllCaps="false"
+        android:textColor="#0D1117"
+        android:textSize="13sp"
+        android:textStyle="bold" />
+</LinearLayout>

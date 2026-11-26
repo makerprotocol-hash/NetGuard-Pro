@@ -1,0 +1,88 @@
+{
+  "entities": {
+    "ScanRecord": {
+      "title": "ScanRecord",
+      "description": "Cloud-synced network security scan summary and full JSON payload scoped to an authenticated user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID of the scan owner."
+        },
+        "target": {
+          "type": "string",
+          "description": "Scanned IP address, hostname, or CIDR target."
+        },
+        "profile": {
+          "type": "string",
+          "description": "Scan profile name used (Quick, Standard, Full, Custom, etc.)."
+        },
+        "threatScore": {
+          "type": "integer",
+          "description": "Calculated threat score from 0 to 100."
+        },
+        "riskLevel": {
+          "type": "string",
+          "enum": ["LOW", "MEDIUM", "HIGH", "CRITICAL"],
+          "description": "Overall risk classification."
+        },
+        "openPortsCount": {
+          "type": "integer",
+          "description": "Total number of discovered open ports."
+        },
+        "cveCount": {
+          "type": "integer",
+          "description": "Total number of correlated CVEs."
+        },
+        "osGuess": {
+          "type": "string",
+          "description": "Best-effort inferred operating system."
+        },
+        "summary": {
+          "type": "string",
+          "description": "Concise human-readable scan summary."
+        },
+        "rawJson": {
+          "type": "string",
+          "description": "Serialized scan details JSON for multi-device sync."
+        },
+        "aiReport": {
+          "type": "string",
+          "description": "Optional Gemini AI markdown vulnerability report."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last updated (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "target",
+        "profile",
+        "threatScore",
+        "riskLevel",
+        "openPortsCount",
+        "cveCount",
+        "osGuess",
+        "summary",
+        "rawJson",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/scans/{scanId}": {
+      "schema": {
+        "$ref": "#/entities/ScanRecord"
+      },
+      "description": "User-owned network security scan history synchronized across devices."
+    }
+  }
+}

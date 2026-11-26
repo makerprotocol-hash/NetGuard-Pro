@@ -1,0 +1,78 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidRiskLevel(level) {
+      return level in ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'];
+    }
+
+    function isValidScanRecord(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.target is string && data.target.size() >= 1 && data.target.size() <= 256 &&
+             data.profile is string && data.profile.size() >= 1 && data.profile.size() <= 64 &&
+             data.threatScore is int && data.threatScore >= 0 && data.threatScore <= 100 &&
+             data.riskLevel is string && isValidRiskLevel(data.riskLevel) &&
+             data.openPortsCount is int && data.openPortsCount >= 0 && data.openPortsCount <= 65535 &&
+             data.cveCount is int && data.cveCount >= 0 && data.cveCount <= 10000 &&
+             data.osGuess is string && data.osGuess.size() <= 128 &&
+             data.summary is string && data.summary.size() <= 4000 &&
+             data.rawJson is string && data.rawJson.size() <= 300000 &&
+             (!('aiReport' in data) || (data.aiReport is string && data.aiReport.size() <= 120000)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId}/scans/{scanId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(scanId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(scanId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'target', 'profile', 'threatScore', 'riskLevel',
+                         'openPortsCount', 'cveCount', 'osGuess', 'summary', 'rawJson',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'target', 'profile', 'threatScore', 'riskLevel',
+                         'openPortsCount', 'cveCount', 'osGuess', 'summary', 'rawJson',
+                         'aiReport', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidScanRecord(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(scanId) &&
+                       isValidScanRecord(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['aiReport', 'summary', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(scanId);
+    }
+  }
+}
