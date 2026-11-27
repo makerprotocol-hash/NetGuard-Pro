@@ -18,6 +18,16 @@
   <img src="https://img.shields.io/badge/License-All%20Rights%20Reserved-D50000?style=for-the-badge" alt="Proprietary License" />
 </p>
 
+<p align="center">
+  <a href="https://github.com/makerprotocol-hash/NetGuard-Pro/raw/HEAD/the%20apk%20ready/NetGuardPro.apk">
+    <img src="https://img.shields.io/badge/DOWNLOAD%20APK-v1.1.0%20(NetGuardPro.apk)-00C853?style=for-the-badge&logo=android&logoColor=white" alt="Download NetGuard Pro v1.1.0 APK" />
+  </a>
+  &nbsp;
+  <a href="https://github.com/makerprotocol-hash/NetGuard-Pro/raw/HEAD/the%20apk%20ready/SHA256SUMS.txt">
+    <img src="https://img.shields.io/badge/SHA--256-Checksum-263238?style=for-the-badge&logo=shield&logoColor=white" alt="Download SHA-256 Checksum" />
+  </a>
+</p>
+
 ---
 
 ## Overview
@@ -52,7 +62,15 @@
 
 ## Release &amp; Installable APK (`v1.1.0`)
 
-A pre-built **v1.1.0** (`versionCode = 2`) APK and SHA-256 verification file are included at:
+Click the button below to download the pre-built **v1.1.0** (`versionCode = 2`) APK directly:
+
+<p>
+  <a href="https://github.com/makerprotocol-hash/NetGuard-Pro/raw/HEAD/the%20apk%20ready/NetGuardPro.apk">
+    <img src="https://img.shields.io/badge/Download%20NetGuardPro.apk-v1.1.0%20(Direct%20Download)-00C853?style=for-the-badge&logo=android&logoColor=white" alt="Download NetGuardPro.apk v1.1.0" />
+  </a>
+</p>
+
+Included release artifacts in the repository:
 
 ```text
 the apk ready/NetGuardPro.apk
