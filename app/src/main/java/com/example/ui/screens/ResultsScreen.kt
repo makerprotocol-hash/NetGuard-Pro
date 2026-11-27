@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Card
@@ -327,21 +328,58 @@ private fun OverviewTab(
     }
 }
 
+private enum class HardeningStatus {
+    PASS, FAIL, NOT_TESTED
+}
+
 @Composable
 private fun SecurityHardeningCard(report: ScanReport) {
     val openNums = report.openPorts.map { it.port }.toSet()
+    val hasPortScan = report.ports.isNotEmpty()
+    val routerAudit = report.routerAudit
+    val dnsResult = report.dnsResult
+
     val checks = listOf(
-        "SMBv1 Protocol Disabled" to !report.smbV1Exposed,
-        "No Cleartext Telnet / FTP (21, 23)" to (21 !in openNums && 23 !in openNums),
-        "TLS 1.2 / 1.3 Enforced (No TLS 1.0/1.1)" to report.sslFindings.none { it.weakProtocols.isNotEmpty() },
-        "Strong Cipher Suites Only" to report.sslFindings.none { it.weakCiphers.isNotEmpty() },
-        "HTTPS HSTS Header Enforced" to (report.httpHeadersAudits.isEmpty() || report.httpHeadersAudits.any { audit ->
-            audit.checks.any { it.headerName == "Strict-Transport-Security" && it.status == com.example.model.HeaderStatus.PASS }
-        }),
-        "Router WAN Admin Isolated" to (report.routerAudit?.wanAdminExposed != true),
-        "DNSSEC / DoH Cross-Verified" to (report.dnsResult == null || report.dnsResult.dohCrossVerified || report.dnsResult.dnssecValidated)
+        "SMBv1 Protocol Disabled" to when {
+            !hasPortScan -> HardeningStatus.NOT_TESTED
+            445 in openNums && report.smbV1Exposed -> HardeningStatus.FAIL
+            else -> HardeningStatus.PASS
+        },
+        "No Cleartext Telnet / FTP (21, 23)" to when {
+            !hasPortScan -> HardeningStatus.NOT_TESTED
+            21 in openNums || 23 in openNums -> HardeningStatus.FAIL
+            else -> HardeningStatus.PASS
+        },
+        "TLS 1.2 / 1.3 Enforced (No TLS 1.0/1.1)" to when {
+            report.sslFindings.isEmpty() -> HardeningStatus.NOT_TESTED
+            report.sslFindings.none { it.weakProtocols.isNotEmpty() } -> HardeningStatus.PASS
+            else -> HardeningStatus.FAIL
+        },
+        "Strong Cipher Suites Only" to when {
+            report.sslFindings.isEmpty() -> HardeningStatus.NOT_TESTED
+            report.sslFindings.none { it.weakCiphers.isNotEmpty() } -> HardeningStatus.PASS
+            else -> HardeningStatus.FAIL
+        },
+        "HTTPS HSTS Header Enforced" to when {
+            report.httpHeadersAudits.isEmpty() -> HardeningStatus.NOT_TESTED
+            report.httpHeadersAudits.any { audit ->
+                audit.checks.any { it.headerName == "Strict-Transport-Security" && it.status == com.example.model.HeaderStatus.PASS }
+            } -> HardeningStatus.PASS
+            else -> HardeningStatus.FAIL
+        },
+        "Router Gateway Admin Portal Isolated" to when {
+            routerAudit == null -> HardeningStatus.NOT_TESTED
+            routerAudit.wanAdminExposed || routerAudit.adminReachable -> HardeningStatus.FAIL
+            else -> HardeningStatus.PASS
+        },
+        "DNSSEC / DoH Cross-Verified" to when {
+            dnsResult == null -> HardeningStatus.NOT_TESTED
+            dnsResult.dohCrossVerified || dnsResult.dnssecValidated -> HardeningStatus.PASS
+            else -> HardeningStatus.FAIL
+        }
     )
-    val passed = checks.count { it.second }
+    val passed = checks.count { it.second == HardeningStatus.PASS }
+    val tested = checks.count { it.second != HardeningStatus.NOT_TESTED }
 
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -357,25 +395,51 @@ private fun SecurityHardeningCard(report: ScanReport) {
             ) {
                 Text("Hardening Compliance Checklist", style = MaterialTheme.typography.titleMedium, color = ElectricCyan)
                 Text(
-                    text = "$passed/${checks.size} Passed",
+                    text = if (tested > 0) "$passed/$tested Tested Passed" else "0 Tested",
                     style = MaterialTheme.typography.labelMedium,
-                    color = if (passed == checks.size) RiskLowGreen else ElectricCyan,
+                    color = if (tested > 0 && passed == tested) RiskLowGreen else ElectricCyan,
                     fontWeight = FontWeight.Bold
                 )
             }
-            checks.forEach { (label, ok) ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = if (ok) Icons.Default.CheckCircle else Icons.Default.Cancel,
-                        contentDescription = null,
-                        tint = if (ok) RiskLowGreen else RiskCriticalRed,
-                        modifier = Modifier.padding(end = 8.dp)
-                    )
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+            checks.forEach { (label, status) ->
+                val icon = when (status) {
+                    HardeningStatus.PASS -> Icons.Default.CheckCircle
+                    HardeningStatus.FAIL -> Icons.Default.Cancel
+                    HardeningStatus.NOT_TESTED -> Icons.Default.HelpOutline
+                }
+                val tint = when (status) {
+                    HardeningStatus.PASS -> RiskLowGreen
+                    HardeningStatus.FAIL -> RiskCriticalRed
+                    HardeningStatus.NOT_TESTED -> MaterialTheme.colorScheme.onSurfaceVariant
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = tint,
+                            modifier = Modifier.padding(end = 8.dp)
+                        )
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    if (status == HardeningStatus.NOT_TESTED) {
+                        Text(
+                            text = "Not Tested",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
         }

@@ -70,6 +70,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -94,6 +95,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.model.DiscoveredHost
 import com.example.model.RiskLevel
 import com.example.model.ScanProfile
 import com.example.model.ScanReport
@@ -140,9 +142,9 @@ private data class TopologyNode(
     val isThisDevice: Boolean = false,
     val isRandomizedMac: Boolean = false,
     val estimatedDistanceMeters: Double = 0.0,
-    val connectionEatScore: Int = 20,
-    val connectionEatLevel: String = "Low",
-    val firstSeenMillis: Long = System.currentTimeMillis(),
+    val connectionEatScore: Int = 0,
+    val connectionEatLevel: String = "Passive Host",
+    val firstSeenMillis: Long = 0L,
     val rttMs: Long = 0L,
     val potentialThreats: List<String> = emptyList(),
     val activityNote: String = "",
@@ -154,6 +156,7 @@ fun TopologyScreen(
     strings: AppStrings,
     report: ScanReport?,
     scanState: ScanExecutionState = ScanExecutionState.Idle,
+    cachedHosts: List<DiscoveredHost> = emptyList(),
     onRefreshLan: () -> Unit = {},
     onScanTarget: (String, ScanProfile) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
@@ -168,17 +171,20 @@ fun TopologyScreen(
 
     val isScanning = scanState is ScanExecutionState.Scanning
     val scanningState = scanState as? ScanExecutionState.Scanning
+    val errorState = scanState as? ScanExecutionState.Error
 
-    var layoutMode by remember { mutableStateOf(TopologyLayoutMode.ORBIT) }
-    var filterCategory by remember { mutableStateOf("ALL") }
+    var layoutMode by rememberSaveable { mutableStateOf(TopologyLayoutMode.ORBIT) }
+    var filterCategory by rememberSaveable { mutableStateOf("ALL") }
 
     val allNodes = remember(
         report?.localId,
         report?.timestampMillis,
         report?.connectedDevices?.size,
-        scanningState?.discoveredHosts?.size
+        scanningState?.discoveredHosts?.size,
+        cachedHosts.size,
+        isScanning
     ) {
-        buildTopologyNodes(report, scanningState)
+        buildTopologyNodes(report, scanningState, cachedHosts)
     }
 
     val visibleNodes = remember(allNodes, filterCategory) {
@@ -306,6 +312,48 @@ fun TopologyScreen(
                 }
             }
 
+            if (errorState != null) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = RiskCriticalRed.copy(alpha = 0.12f)),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp)
+                        .border(1.dp, RiskCriticalRed.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+                        .testTag("topology_error_banner")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Warning,
+                                contentDescription = null,
+                                tint = RiskHighOrange,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = errorState.message,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        OutlinedButton(onClick = onRefreshLan) {
+                            Text("Retry")
+                        }
+                    }
+                }
+            }
+
             if (allNodes.isEmpty()) {
                 Spacer(Modifier.height(12.dp))
                 Card(
@@ -374,8 +422,12 @@ fun TopologyScreen(
                                 }
                             }
                             TopologyLayoutMode.RANGE -> {
-                                val dist = node.estimatedDistanceMeters.coerceIn(1.0, 35.0).toFloat()
-                                125f + (dist / 35f) * 235f
+                                if (node.estimatedDistanceMeters > 0.0) {
+                                    val dist = node.estimatedDistanceMeters.coerceIn(1.0, 35.0).toFloat()
+                                    125f + (dist / 35f) * 235f
+                                } else {
+                                    if (idx % 2 == 0) 275f else 335f
+                                }
                             }
                             TopologyLayoutMode.RISK -> {
                                 when {
@@ -615,7 +667,7 @@ fun TopologyScreen(
                     val hubNode = visibleNodes.firstOrNull { it.isHub }
                     val hubScreen = toScreen(hubNode?.let { nodeOffsets[it.id] } ?: Offset.Zero)
                     val ringRadii = when (layoutMode) {
-                        TopologyLayoutMode.RANGE -> listOf(160f to "5m / 16ft", 260f to "15m / 49ft", 360f to "30m+ / 98ft")
+                        TopologyLayoutMode.RANGE -> listOf(160f to "5m / 16ft", 260f to "15m / 49ft", 345f to "LAN / 30m+")
                         TopologyLayoutMode.RISK -> listOf(150f to "CRITICAL", 240f to "MEDIUM", 325f to "SAFE")
                         TopologyLayoutMode.ORBIT -> listOf(170f to "", 265f to "", 345f to "")
                     }
@@ -961,31 +1013,32 @@ private fun TopologyNodeInspectorCard(
                 )
             }
 
-            // Telemetry row: Connected time + Range + Load
+            // Telemetry row: Connected time + Range + Load/Service Profile
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Timer, contentDescription = null, tint = ElectricCyan, modifier = Modifier.size(14.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        text = "Seen: $durationText",
-                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily)
-                    )
+                if (node.firstSeenMillis > 0L) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Timer, contentDescription = null, tint = ElectricCyan, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = "Seen: $durationText",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily)
+                        )
+                    }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.Sensors, contentDescription = null, tint = ElectricCyan, modifier = Modifier.size(14.dp))
                     Spacer(Modifier.width(4.dp))
                     Text(
-                        text = if (node.isThisDevice) {
-                            "0.0 m (Local)"
-                        } else if (distMeters > 0.0) {
-                            String.format(Locale.US, "~%.1f m (%.0f ft)", distMeters, distFeet)
-                        } else {
-                            "${node.rttMs} ms RTT"
+                        text = when {
+                            node.isThisDevice -> "0.0 m (Local)"
+                            distMeters > 0.0 -> String.format(Locale.US, "~%.1f m (%.0f ft)", distMeters, distFeet)
+                            node.rttMs > 0L -> "${node.rttMs} ms RTT"
+                            else -> "Passive Host"
                         },
                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily)
                     )
@@ -993,8 +1046,14 @@ private fun TopologyNodeInspectorCard(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.Speed, contentDescription = null, tint = loadColor, modifier = Modifier.size(14.dp))
                     Spacer(Modifier.width(4.dp))
+                    val profileText = when {
+                        node.isHub -> "Gateway Hub"
+                        node.isThisDevice -> "Rate: ${node.connectionEatLevel} (${node.connectionEatScore}%)"
+                        node.connectionEatScore > 0 -> "Services: ${node.connectionEatLevel} (${node.connectionEatScore}/100)"
+                        else -> "Profile: ${node.connectionEatLevel}"
+                    }
                     Text(
-                        text = "Load: ${node.connectionEatLevel} (${node.connectionEatScore}%)",
+                        text = profileText,
                         style = MaterialTheme.typography.labelSmall,
                         color = loadColor,
                         fontWeight = FontWeight.SemiBold
@@ -1219,9 +1278,11 @@ private fun inferGlyph(type: String, label: String, os: String): TopologyGlyph {
 
 private fun buildTopologyNodes(
     report: ScanReport?,
-    scanningState: ScanExecutionState.Scanning?
+    scanningState: ScanExecutionState.Scanning?,
+    cachedHosts: List<DiscoveredHost> = emptyList()
 ): List<TopologyNode> {
-    if (report == null && (scanningState == null || scanningState.discoveredHosts.isEmpty())) {
+    val activeLiveHosts = scanningState?.discoveredHosts?.takeIf { it.isNotEmpty() } ?: cachedHosts
+    if (report == null && scanningState == null && activeLiveHosts.isEmpty()) {
         return emptyList()
     }
 
@@ -1282,7 +1343,7 @@ private fun buildTopologyNodes(
         }
     }
 
-    scanningState?.discoveredHosts?.forEach { host ->
+    activeLiveHosts.forEach { host ->
         if (host.ip != hubIp && host.ip !in byIp) {
             val name = host.hostname.ifBlank { host.ip }
             byIp[host.ip] = TopologyNode(

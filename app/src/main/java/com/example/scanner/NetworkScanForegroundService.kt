@@ -50,22 +50,37 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicLong
 
 object ScanServiceCoordinator {
+    private const val TAG = "NetGuardScanCoord"
+
+    private val coordinatorScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var inProcessFallbackJob: Job? = null
+
     private val _scanState = MutableStateFlow<ScanExecutionState>(ScanExecutionState.Idle)
     val scanState: StateFlow<ScanExecutionState> = _scanState.asStateFlow()
 
     private val _latestCompletedReport = MutableStateFlow<Pair<ScanReport, Boolean>?>(null)
     val latestCompletedReport: StateFlow<Pair<ScanReport, Boolean>?> = _latestCompletedReport.asStateFlow()
 
+    private val _lastKnownPartialHosts = MutableStateFlow<List<DiscoveredHost>>(emptyList())
+    val lastKnownPartialHosts: StateFlow<List<DiscoveredHost>> = _lastKnownPartialHosts.asStateFlow()
+
     private val _serviceEvents = MutableSharedFlow<ScannerUiEvent>(extraBufferCapacity = 32)
     val serviceEvents: SharedFlow<ScannerUiEvent> = _serviceEvents.asSharedFlow()
 
     internal fun updateScanState(state: ScanExecutionState) {
+        if (state is ScanExecutionState.Scanning && state.discoveredHosts.isNotEmpty()) {
+            _lastKnownPartialHosts.value = state.discoveredHosts
+        }
         _scanState.value = state
     }
 
     internal fun publishCompleted(report: ScanReport, navigateToResults: Boolean) {
+        if (report.discoveredHosts.isNotEmpty()) {
+            _lastKnownPartialHosts.value = report.discoveredHosts
+        }
         _latestCompletedReport.value = report to navigateToResults
         _scanState.value = ScanExecutionState.Completed(report, navigateToResults)
     }
@@ -87,31 +102,262 @@ object ScanServiceCoordinator {
         userId: String,
         navigateToResults: Boolean = true
     ) {
-        val intent = Intent(context.applicationContext, NetworkScanForegroundService::class.java).apply {
+        val appContext = context.applicationContext
+        inProcessFallbackJob?.cancel()
+        val intent = Intent(appContext, NetworkScanForegroundService::class.java).apply {
             action = NetworkScanForegroundService.ACTION_START_SCAN
             putExtra(NetworkScanForegroundService.EXTRA_TARGET, target)
             putExtra(NetworkScanForegroundService.EXTRA_PROFILE, profile.name)
             putExtra(NetworkScanForegroundService.EXTRA_USER_ID, userId)
             putExtra(NetworkScanForegroundService.EXTRA_NAVIGATE_RESULTS, navigateToResults)
         }
-        ContextCompat.startForegroundService(context.applicationContext, intent)
+        runCatching {
+            ContextCompat.startForegroundService(appContext, intent)
+        }.onFailure { err ->
+            Log.w(TAG, "Foreground service restricted; using resilient in-app scan fallback", err)
+            launchInProcessFallback(
+                context = appContext,
+                rawTarget = target,
+                profile = profile,
+                userId = userId,
+                isLanSnapshot = false,
+                navigateToResults = navigateToResults
+            )
+        }
     }
 
     fun startForegroundLanRefresh(context: Context, userId: String) {
-        val intent = Intent(context.applicationContext, NetworkScanForegroundService::class.java).apply {
+        val appContext = context.applicationContext
+        inProcessFallbackJob?.cancel()
+        val intent = Intent(appContext, NetworkScanForegroundService::class.java).apply {
             action = NetworkScanForegroundService.ACTION_LAN_SNAPSHOT
             putExtra(NetworkScanForegroundService.EXTRA_USER_ID, userId)
             putExtra(NetworkScanForegroundService.EXTRA_NAVIGATE_RESULTS, false)
         }
-        ContextCompat.startForegroundService(context.applicationContext, intent)
+        runCatching {
+            ContextCompat.startForegroundService(appContext, intent)
+        }.onFailure { err ->
+            Log.w(TAG, "Foreground service restricted for LAN scan; using in-app fallback", err)
+            launchInProcessFallback(
+                context = appContext,
+                rawTarget = "",
+                profile = ScanProfile.QUICK,
+                userId = userId,
+                isLanSnapshot = true,
+                navigateToResults = false
+            )
+        }
+    }
+
+    internal fun launchInProcessFallback(
+        context: Context,
+        rawTarget: String,
+        profile: ScanProfile,
+        userId: String,
+        isLanSnapshot: Boolean,
+        navigateToResults: Boolean
+    ) {
+        val appContext = context.applicationContext
+        inProcessFallbackJob?.cancel()
+        inProcessFallbackJob = coordinatorScope.launch {
+            executeScanPipeline(
+                appContext = appContext,
+                rawTarget = rawTarget,
+                profile = profile,
+                userId = userId,
+                isLanSnapshot = isLanSnapshot,
+                navigateToResults = navigateToResults,
+                onNotificationProgress = { _, _, _ -> },
+                onCompletionNotification = { }
+            )
+        }
     }
 
     fun stopScan(context: Context) {
+        inProcessFallbackJob?.cancel()
+        inProcessFallbackJob = null
         val intent = Intent(context.applicationContext, NetworkScanForegroundService::class.java).apply {
             action = NetworkScanForegroundService.ACTION_STOP_SCAN
         }
         runCatching { context.applicationContext.startService(intent) }
         _scanState.value = ScanExecutionState.Idle
+    }
+
+    internal suspend fun executeScanPipeline(
+        appContext: Context,
+        rawTarget: String,
+        profile: ScanProfile,
+        userId: String,
+        isLanSnapshot: Boolean,
+        navigateToResults: Boolean,
+        onNotificationProgress: (title: String, detail: String, pct: Int) -> Unit,
+        onCompletionNotification: (ScanReport) -> Unit
+    ) {
+        val prefsManager = SecurePrefsManager(appContext)
+        val baseSettings = prefsManager.loadSettings()
+        val effectiveTarget = if (isLanSnapshot) {
+            "LAN Subnet"
+        } else {
+            rawTarget.trim().ifBlank { baseSettings.lastTarget }
+        }
+        val updatedSettings = if (isLanSnapshot) baseSettings else baseSettings.copy(lastTarget = effectiveTarget)
+        if (!isLanSnapshot) {
+            runCatching { prefsManager.saveSettings(updatedSettings) }
+        }
+
+        if (updatedSettings.hapticsEnabled) {
+            emitEvent(ScannerUiEvent.ScanStartedHaptic)
+        }
+
+        val liveStateLock = Any()
+        val livePorts = mutableListOf<PortResult>()
+        val liveHosts = mutableListOf<DiscoveredHost>()
+        val lastNotifUpdateMs = AtomicLong(0L)
+
+        updateScanState(
+            ScanExecutionState.Scanning(
+                target = effectiveTarget,
+                profile = if (isLanSnapshot) ScanProfile.QUICK else profile,
+                phaseLabel = "Scanner initialized...",
+                progress = 0.03f,
+                discoveredPorts = emptyList(),
+                discoveredHosts = emptyList()
+            )
+        )
+
+        try {
+            val db = NetGuardDatabase.getInstance(appContext)
+            val seeder = AssetCatalogSeeder(appContext, db.cveDao(), db.ouiDao())
+            val intelClient = ExternalIntelClient()
+            val engine = NetworkScannerEngine(
+                context = appContext,
+                cveDao = db.cveDao(),
+                seeder = seeder,
+                intelClient = intelClient
+            )
+            val firestoreRepo = FirestoreScanRepository(appContext)
+
+            // Thread-safe progress callback: synchronized around mutable collections so concurrent
+            // Dispatchers.IO host & port sweeps never throw ConcurrentModificationException.
+            val progressCallback: suspend (ScanProgressUpdate) -> Unit = { update ->
+                var playPing = false
+                var portsSnapshot: List<PortResult>
+                var hostsSnapshot: List<DiscoveredHost>
+                synchronized(liveStateLock) {
+                    update.discoveredPort?.let { p ->
+                        livePorts.add(p)
+                        if (updatedSettings.soundPingEnabled) {
+                            playPing = true
+                        }
+                    }
+                    update.discoveredHost?.let { h ->
+                        if (liveHosts.none { it.ip == h.ip }) {
+                            liveHosts.add(h)
+                        }
+                    }
+                    portsSnapshot = livePorts.toList()
+                    hostsSnapshot = liveHosts.toList()
+                }
+                if (playPing) {
+                    emitEvent(ScannerUiEvent.PortDiscoveredPing)
+                }
+
+                updateScanState(
+                    ScanExecutionState.Scanning(
+                        target = effectiveTarget,
+                        profile = if (isLanSnapshot) ScanProfile.QUICK else profile,
+                        phaseLabel = update.phaseLabel,
+                        progress = update.progress,
+                        discoveredPorts = portsSnapshot,
+                        discoveredHosts = hostsSnapshot
+                    )
+                )
+
+                val now = System.currentTimeMillis()
+                val prev = lastNotifUpdateMs.get()
+                if ((now - prev >= 450L || update.progress >= 0.99f) && lastNotifUpdateMs.compareAndSet(prev, now)) {
+                    val pct = (update.progress * 100f).toInt().coerceIn(1, 99)
+                    val infoText = "${update.phaseLabel} • ${hostsSnapshot.size} host(s), ${portsSnapshot.size} open"
+                    runCatching {
+                        onNotificationProgress("Scanning $effectiveTarget ($pct%)", infoText, pct)
+                    }
+                }
+            }
+
+            val report = if (isLanSnapshot) {
+                engine.scanRouterAndLanSnapshot(updatedSettings, progressCallback)
+            } else {
+                engine.runFullScan(
+                    rawTarget = effectiveTarget,
+                    profile = profile,
+                    settings = updatedSettings,
+                    onProgress = progressCallback
+                )
+            }
+
+            val firestoreDocId = "scan_${report.timestampMillis}_${report.localId.take(8)}"
+            val finalReport = report.copy(cloudId = firestoreDocId)
+
+            // Publish completed state BEFORE optional side effects so persistence/widget/cloud hiccups never lose results
+            if (updatedSettings.hapticsEnabled) {
+                emitEvent(ScannerUiEvent.ScanCompletedHaptic)
+            }
+            publishCompleted(finalReport, navigateToResults)
+
+            // Persist locally in Room
+            runCatching {
+                val serialized = ScanJsonSerializer.serializeFull(finalReport)
+                db.scanDao().upsertScan(
+                    LocalScanEntity(
+                        id = firestoreDocId,
+                        userId = userId,
+                        target = finalReport.target,
+                        profile = finalReport.profile.label,
+                        timestampMillis = finalReport.timestampMillis,
+                        threatScore = finalReport.threatScore,
+                        riskLevel = finalReport.riskLevel.name,
+                        openPortsCount = finalReport.openPorts.size,
+                        rawJson = serialized,
+                        aiReport = null
+                    )
+                )
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+                Log.w(TAG, "Local Room save failed (results still active in UI): ${err.message}")
+            }
+
+            // Update widget telemetry safely
+            runCatching {
+                prefsManager.saveLastWidgetSummary(
+                    target = finalReport.target,
+                    score = finalReport.threatScore,
+                    riskLevel = finalReport.riskLevel.name
+                )
+                NetGuardWidgetProvider.refreshAll(appContext)
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+                Log.w(TAG, "Widget update skipped: ${err.message}")
+            }
+
+            // Sync to Firestore when signed in with Google
+            runCatching {
+                val authedUser = Firebase.auth.currentUser
+                if (userId != "guest" && authedUser != null) {
+                    firestoreRepo.saveScan(finalReport, firestoreDocId)
+                        .onFailure { err -> Log.w(TAG, "Cloud sync deferred: ${err.message}") }
+                }
+            }
+
+            runCatching { onCompletionNotification(finalReport) }
+        } catch (e: CancellationException) {
+            Log.i(TAG, "Network scan cancelled")
+            throw e
+        } catch (e: Throwable) {
+            Log.e(TAG, "Network scan failed", e)
+            updateScanState(
+                ScanExecutionState.Error(e.localizedMessage ?: e.javaClass.simpleName ?: "Background scan failed.")
+            )
+        }
     }
 }
 
@@ -151,13 +397,33 @@ class NetworkScanForegroundService : Service() {
                 } else {
                     "Background scanner active: $rawTarget"
                 }
-                startForegroundCompat(
-                    buildProgressNotification(
-                        title = "NetGuard Pro Scanner Running",
-                        detail = initialLabel,
-                        progressPct = 3
+
+                val fgStarted = runCatching {
+                    startForegroundCompat(
+                        buildProgressNotification(
+                            title = "NetGuard Pro Scanner Running",
+                            detail = initialLabel,
+                            progressPct = 3
+                        )
                     )
-                )
+                    true
+                }.onFailure { err ->
+                    Log.w(TAG, "startForeground failed on device; falling back to in-process scan", err)
+                }.getOrDefault(false)
+
+                if (!fgStarted) {
+                    stopSelf()
+                    ScanServiceCoordinator.launchInProcessFallback(
+                        context = applicationContext,
+                        rawTarget = rawTarget,
+                        profile = profile,
+                        userId = userId,
+                        isLanSnapshot = isLanSnapshot,
+                        navigateToResults = navigateToResults
+                    )
+                    return START_NOT_STICKY
+                }
+
                 launchScanInForeground(
                     rawTarget = rawTarget,
                     profile = profile,
@@ -186,139 +452,21 @@ class NetworkScanForegroundService : Service() {
         releaseLocks()
         acquireLocks()
 
-        val prefsManager = SecurePrefsManager(applicationContext)
-        val baseSettings = prefsManager.loadSettings()
-        val effectiveTarget = if (isLanSnapshot) {
-            "LAN Subnet"
-        } else {
-            rawTarget.trim().ifBlank { baseSettings.lastTarget }
-        }
-        val updatedSettings = if (isLanSnapshot) baseSettings else baseSettings.copy(lastTarget = effectiveTarget)
-        if (!isLanSnapshot) {
-            prefsManager.saveSettings(updatedSettings)
-        }
-
-        if (updatedSettings.hapticsEnabled) {
-            ScanServiceCoordinator.emitEvent(ScannerUiEvent.ScanStartedHaptic)
-        }
-
-        val livePorts = mutableListOf<PortResult>()
-        val liveHosts = mutableListOf<DiscoveredHost>()
-        var lastNotifUpdateMs = 0L
-
         activeJob = serviceScope.launch {
-            ScanServiceCoordinator.updateScanState(
-                ScanExecutionState.Scanning(
-                    target = effectiveTarget,
-                    profile = if (isLanSnapshot) ScanProfile.QUICK else profile,
-                    phaseLabel = "Foreground service initialized...",
-                    progress = 0.03f,
-                    discoveredPorts = emptyList(),
-                    discoveredHosts = emptyList()
-                )
-            )
-
             try {
-                val db = NetGuardDatabase.getInstance(applicationContext)
-                val seeder = AssetCatalogSeeder(applicationContext, db.cveDao())
-                val intelClient = ExternalIntelClient()
-                val engine = NetworkScannerEngine(
-                    context = applicationContext,
-                    cveDao = db.cveDao(),
-                    seeder = seeder,
-                    intelClient = intelClient
-                )
-                val firestoreRepo = FirestoreScanRepository(applicationContext)
-
-                val progressCallback: suspend (ScanProgressUpdate) -> Unit = { update ->
-                    update.discoveredPort?.let { p ->
-                        livePorts.add(p)
-                        if (updatedSettings.soundPingEnabled) {
-                            ScanServiceCoordinator.emitEvent(ScannerUiEvent.PortDiscoveredPing)
-                        }
+                ScanServiceCoordinator.executeScanPipeline(
+                    appContext = applicationContext,
+                    rawTarget = rawTarget,
+                    profile = profile,
+                    userId = userId,
+                    isLanSnapshot = isLanSnapshot,
+                    navigateToResults = navigateToResults,
+                    onNotificationProgress = { title, detail, pct ->
+                        updateProgressNotification(title, detail, pct)
+                    },
+                    onCompletionNotification = { finalReport ->
+                        postCompletionNotification(finalReport)
                     }
-                    update.discoveredHost?.let { h ->
-                        if (liveHosts.none { it.ip == h.ip }) liveHosts.add(h)
-                    }
-                    ScanServiceCoordinator.updateScanState(
-                        ScanExecutionState.Scanning(
-                            target = effectiveTarget,
-                            profile = if (isLanSnapshot) ScanProfile.QUICK else profile,
-                            phaseLabel = update.phaseLabel,
-                            progress = update.progress,
-                            discoveredPorts = livePorts.toList(),
-                            discoveredHosts = liveHosts.toList()
-                        )
-                    )
-
-                    val now = System.currentTimeMillis()
-                    if (now - lastNotifUpdateMs >= 450L || update.progress >= 0.99f) {
-                        lastNotifUpdateMs = now
-                        val pct = (update.progress * 100f).toInt().coerceIn(1, 99)
-                        val infoText = "${update.phaseLabel} • ${liveHosts.size} host(s), ${livePorts.size} open"
-                        updateProgressNotification("Scanning $effectiveTarget ($pct%)", infoText, pct)
-                    }
-                }
-
-                val report = if (isLanSnapshot) {
-                    engine.scanRouterAndLanSnapshot(updatedSettings, progressCallback)
-                } else {
-                    engine.runFullScan(
-                        rawTarget = effectiveTarget,
-                        profile = profile,
-                        settings = updatedSettings,
-                        onProgress = progressCallback
-                    )
-                }
-
-                val firestoreDocId = "scan_${report.timestampMillis}_${report.localId.take(8)}"
-                val finalReport = report.copy(cloudId = firestoreDocId)
-
-                // Persist locally in Room
-                val serialized = ScanJsonSerializer.serializeFull(finalReport)
-                db.scanDao().upsertScan(
-                    LocalScanEntity(
-                        id = firestoreDocId,
-                        userId = userId,
-                        target = finalReport.target,
-                        profile = finalReport.profile.label,
-                        timestampMillis = finalReport.timestampMillis,
-                        threatScore = finalReport.threatScore,
-                        riskLevel = finalReport.riskLevel.name,
-                        openPortsCount = finalReport.openPorts.size,
-                        rawJson = serialized,
-                        aiReport = null
-                    )
-                )
-
-                // Update widget telemetry
-                prefsManager.saveLastWidgetSummary(
-                    target = finalReport.target,
-                    score = finalReport.threatScore,
-                    riskLevel = finalReport.riskLevel.name
-                )
-                NetGuardWidgetProvider.refreshAll(applicationContext)
-
-                // Sync to Firestore when signed in with Google
-                val authedUser = runCatching { Firebase.auth.currentUser }.getOrNull()
-                if (userId != "guest" && authedUser != null) {
-                    firestoreRepo.saveScan(finalReport, firestoreDocId)
-                        .onFailure { err -> Log.w(TAG, "Cloud sync deferred: ${err.message}") }
-                }
-
-                if (updatedSettings.hapticsEnabled) {
-                    ScanServiceCoordinator.emitEvent(ScannerUiEvent.ScanCompletedHaptic)
-                }
-
-                ScanServiceCoordinator.publishCompleted(finalReport, navigateToResults)
-                postCompletionNotification(finalReport)
-            } catch (e: CancellationException) {
-                Log.i(TAG, "Foreground network scan cancelled")
-                throw e
-            } catch (e: Exception) {
-                Log.e(TAG, "Foreground network scan failed", e)
-                ScanServiceCoordinator.updateScanState(
-                    ScanExecutionState.Error(e.localizedMessage ?: "Background scan failed.")
                 )
             } finally {
                 releaseLocks()
@@ -375,7 +523,7 @@ class NetworkScanForegroundService : Service() {
     }
 
     private fun stopForegroundCompat() {
-        stopForeground(STOP_FOREGROUND_REMOVE)
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
     }
 
     private fun buildProgressNotification(
@@ -404,7 +552,7 @@ class NetworkScanForegroundService : Service() {
         )
 
         return NotificationCompat.Builder(this, CHANNEL_SCAN_PROGRESS)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_shield)
             .setContentTitle(title)
             .setContentText(detail)
             .setStyle(NotificationCompat.BigTextStyle().bigText(detail))
@@ -424,8 +572,10 @@ class NetworkScanForegroundService : Service() {
         ) {
             return
         }
-        val nm = NotificationManagerCompat.from(this)
-        nm.notify(NOTIFICATION_ID, buildProgressNotification(title, detail, progressPct))
+        runCatching {
+            NotificationManagerCompat.from(this)
+                .notify(NOTIFICATION_ID, buildProgressNotification(title, detail, progressPct))
+        }
     }
 
     private fun postCompletionNotification(report: ScanReport) {
@@ -446,14 +596,16 @@ class NetworkScanForegroundService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val n = NotificationCompat.Builder(this, ScheduledScanWorker.CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_shield)
             .setContentTitle("Scan Complete: ${report.target} (${report.riskLevel.label})")
             .setContentText("${report.connectedDevices.size} devices • ${report.openPorts.size} open ports • Score ${report.threatScore}/100")
             .setContentIntent(pi)
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .build()
-        NotificationManagerCompat.from(this).notify(COMPLETION_NOTIFICATION_ID, n)
+        runCatching {
+            NotificationManagerCompat.from(this).notify(COMPLETION_NOTIFICATION_ID, n)
+        }
     }
 
     override fun onDestroy() {
@@ -479,17 +631,19 @@ class NetworkScanForegroundService : Service() {
         private const val TAG = "NetGuardScanFGS"
 
         fun ensureScanServiceChannel(context: Context) {
-            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-            if (nm.getNotificationChannel(CHANNEL_SCAN_PROGRESS) == null) {
-                val ch = NotificationChannel(
-                    CHANNEL_SCAN_PROGRESS,
-                    context.getString(R.string.scan_service_channel_name),
-                    NotificationManager.IMPORTANCE_LOW
-                ).apply {
-                    description = context.getString(R.string.scan_service_channel_desc)
-                    setShowBadge(false)
+            runCatching {
+                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+                if (nm.getNotificationChannel(CHANNEL_SCAN_PROGRESS) == null) {
+                    val ch = NotificationChannel(
+                        CHANNEL_SCAN_PROGRESS,
+                        context.getString(R.string.scan_service_channel_name),
+                        NotificationManager.IMPORTANCE_LOW
+                    ).apply {
+                        description = context.getString(R.string.scan_service_channel_desc)
+                        setShowBadge(false)
+                    }
+                    nm.createNotificationChannel(ch)
                 }
-                nm.createNotificationChannel(ch)
             }
         }
     }

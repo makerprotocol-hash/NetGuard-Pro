@@ -580,17 +580,28 @@ private fun ChannelAnalyzerPanel(snap: WifiSpectrumSnapshot) {
         ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Recommended Optimal Channels", style = MaterialTheme.typography.titleSmall, color = ElectricCyan)
-                Text(
-                    text = "2.4 GHz Best Channel: Ch ${snap.bestChannel24}   •   5 GHz Best Channel: Ch ${snap.bestChannel5}",
-                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMonoFontFamily),
-                    color = RiskLowGreen,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "Setting your router to the least congested channel minimizes co-channel interference from neighboring APs and phone hotspots.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                if (snap.networks.isEmpty() || (snap.bestChannel24 <= 0 && snap.bestChannel5 <= 0)) {
+                    Text(
+                        text = "No nearby Wi-Fi APs sampled yet. Tap Scan with Location & Wi-Fi enabled to measure channel congestion.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    Text(
+                        text = buildList {
+                            if (snap.bestChannel24 > 0) add("2.4 GHz Best: Ch ${snap.bestChannel24}")
+                            if (snap.bestChannel5 > 0) add("5 GHz Best: Ch ${snap.bestChannel5}")
+                        }.joinToString("   •   "),
+                        style = MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMonoFontFamily),
+                        color = RiskLowGreen,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Setting your router to the least congested channel minimizes co-channel interference from neighboring APs and phone hotspots.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
 
@@ -626,7 +637,7 @@ private fun WifiProximityRadarMapPanel(
     val surfaceBg = MaterialTheme.colorScheme.surfaceVariant
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
     val nets = remember(snap.networks) { snap.networks.take(26) }
-    val bleList = remember(snap.bleDevices) { snap.bleDevices.take(14) }
+    val bleList = remember(snap.bleDevices) { snap.bleDevices.filter { it.rssi < 0 }.take(14) }
 
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -825,10 +836,11 @@ private fun ChannelBarChartCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                val hasBest = bestChannel > 0 && stats.any { it.apCount > 0 }
                 Text(
-                    text = "BEST: Ch $bestChannel",
+                    text = if (hasBest) "BEST: Ch $bestChannel" else "No APs sampled",
                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
-                    color = RiskLowGreen,
+                    color = if (hasBest) RiskLowGreen else MaterialTheme.colorScheme.onSurfaceVariant,
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -848,7 +860,7 @@ private fun ChannelBarChartCard(
                     val x = idx * slotW + (slotW - barW) / 2f
                     val y = size.height - h
                     val color = when {
-                        st.channel == bestChannel -> RiskLowGreen
+                        bestChannel > 0 && st.channel == bestChannel -> RiskLowGreen
                         st.apCount == 0 -> RiskLowGreen
                         st.apCount <= 2 -> ElectricCyan
                         else -> RiskHighOrange
@@ -863,11 +875,12 @@ private fun ChannelBarChartCard(
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
                 stats.forEach { st ->
+                    val isBest = bestChannel > 0 && st.channel == bestChannel
                     Text(
                         text = "Ch${st.channel}\n(${st.apCount})",
                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
-                        color = if (st.channel == bestChannel) RiskLowGreen else MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontWeight = if (st.channel == bestChannel) FontWeight.Bold else FontWeight.Normal
+                        color = if (isBest) RiskLowGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontWeight = if (isBest) FontWeight.Bold else FontWeight.Normal
                     )
                 }
             }
@@ -925,16 +938,29 @@ private fun NearbyBlePhonesDevicesPanel(bleDevices: List<BluetoothDeviceInfo>) {
                             }
                         }
                         Column(horizontalAlignment = Alignment.End) {
-                            Text(
-                                text = "${dev.rssi} dBm",
-                                style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFontFamily),
-                                color = ElectricCyan
-                            )
-                            Text(
-                                text = String.format(Locale.US, "~%.1fm / %.0fft", distM, distFt),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            if (dev.rssi < 0) {
+                                Text(
+                                    text = "${dev.rssi} dBm",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFontFamily),
+                                    color = ElectricCyan
+                                )
+                                Text(
+                                    text = String.format(Locale.US, "~%.1fm / %.0fft", distM, distFt),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            } else {
+                                Text(
+                                    text = if (dev.paired) "Paired" else "Unknown RSSI",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = "Not in BLE range",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
                 }

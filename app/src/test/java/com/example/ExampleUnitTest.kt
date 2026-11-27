@@ -162,4 +162,62 @@ class ExampleUnitTest {
         assertEquals("Synology Incorporated", resolved.vendor)
         assertTrue(resolved.displayName.contains("Synology Incorporated"))
     }
+
+    @Test
+    fun `telemetry helper does not fabricate remote distance or bandwidth load`() {
+        assertEquals(0.0, com.example.scanner.NetworkTelemetryHelper.estimateDistanceMetersFromRssi(0, 0), 0.001)
+
+        val (peerDist, peerSource) = com.example.scanner.NetworkTelemetryHelper.estimateLanPeerDistanceMeters(
+            baseRouterMeters = 4.2,
+            rttMs = 6L,
+            bleRssi = null,
+            isThisDevice = false,
+            isRouter = false
+        )
+        assertEquals(0.0, peerDist, 0.001)
+        assertTrue(peerSource.contains("No RF RSSI"))
+
+        val (routerDistZero, routerSourceZero) = com.example.scanner.NetworkTelemetryHelper.estimateLanPeerDistanceMeters(
+            baseRouterMeters = 0.0,
+            rttMs = 2L,
+            bleRssi = null,
+            isThisDevice = false,
+            isRouter = true
+        )
+        assertEquals(0.0, routerDistZero, 0.001)
+        assertTrue(routerSourceZero.contains("Unmeasured"))
+
+        val (bleDist, bleSrc) = com.example.scanner.NetworkTelemetryHelper.estimateLanPeerDistanceMeters(
+            baseRouterMeters = 0.0,
+            rttMs = 0L,
+            bleRssi = -58,
+            isThisDevice = false,
+            isRouter = false
+        )
+        assertTrue(bleDist > 0.0)
+        assertEquals("BLE Beacon RSSI", bleSrc)
+
+        val (passiveTier, passiveScore, passiveNote) = com.example.scanner.NetworkTelemetryHelper.assessConnectionLoad(
+            openPorts = emptyList(),
+            rttMs = 5L,
+            hasUpnp = false,
+            mdnsTypes = emptyList(),
+            isRouter = false,
+            isThisDevice = false
+        )
+        assertEquals("Passive Host", passiveTier)
+        assertEquals(0, passiveScore)
+        assertTrue(passiveNote.contains("No open services probed"))
+
+        val (portTier, portScore, _) = com.example.scanner.NetworkTelemetryHelper.assessConnectionLoad(
+            openPorts = listOf(PortResult(445, "192.168.1.20", PortState.OPEN, "microsoft-ds")),
+            rttMs = 3L,
+            hasUpnp = false,
+            mdnsTypes = emptyList(),
+            isRouter = false,
+            isThisDevice = false
+        )
+        assertEquals("Exposed File Share", portTier)
+        assertTrue(portScore > 0)
+    }
 }

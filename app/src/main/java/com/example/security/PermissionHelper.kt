@@ -6,24 +6,33 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.LocationManager
 import android.net.Uri
+import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
 import androidx.core.content.ContextCompat
 import androidx.core.location.LocationManagerCompat
 
 data class PermissionStatusSummary(
     val locationGranted: Boolean,
+    val backgroundLocationGranted: Boolean,
     val bluetoothGranted: Boolean,
     val nearbyWifiGranted: Boolean,
     val notificationsGranted: Boolean,
     val locationServicesEnabled: Boolean,
-    val missingLabels: List<String>
+    val batteryOptimizationIgnored: Boolean,
+    val wifiEnabled: Boolean,
+    val missingLabels: List<String>,
+    val backgroundMissingLabels: List<String>
 ) {
     val allPermissionsGranted: Boolean
         get() = locationGranted && bluetoothGranted && nearbyWifiGranted && notificationsGranted
 
     val readyForFullScan: Boolean
         get() = allPermissionsGranted && locationServicesEnabled
+
+    val readyForUnrestrictedBackground: Boolean
+        get() = readyForFullScan && backgroundLocationGranted && batteryOptimizationIgnored
 }
 
 object PermissionHelper {
@@ -41,11 +50,27 @@ object PermissionHelper {
         }
     }.toTypedArray()
 
+    fun backgroundLocationPermissionOrNull(): String? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            Manifest.permission.ACCESS_BACKGROUND_LOCATION
+        } else null
+
     fun isLocationPermissionGranted(context: Context): Boolean =
         ContextCompat.checkSelfPermission(
             context,
             Manifest.permission.ACCESS_FINE_LOCATION
         ) == PackageManager.PERMISSION_GRANTED
+
+    fun isBackgroundLocationGranted(context: Context): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.ACCESS_BACKGROUND_LOCATION
+            ) == PackageManager.PERMISSION_GRANTED
+        } else {
+            isLocationPermissionGranted(context)
+        }
+    }
 
     fun isBluetoothPermissionGranted(context: Context): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -90,28 +115,52 @@ object PermissionHelper {
         LocationManagerCompat.isLocationEnabled(lm)
     }.getOrDefault(false)
 
+    fun isBatteryOptimizationIgnored(context: Context): Boolean = runCatching {
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            ?: return true
+        pm.isIgnoringBatteryOptimizations(context.packageName)
+    }.getOrDefault(false)
+
+    fun isWifiEnabled(context: Context): Boolean = runCatching {
+        val wm = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+            ?: return false
+        wm.isWifiEnabled
+    }.getOrDefault(false)
+
     fun checkStatus(context: Context): PermissionStatusSummary {
         val loc = isLocationPermissionGranted(context)
+        val bgLoc = isBackgroundLocationGranted(context)
         val bt = isBluetoothPermissionGranted(context)
         val wifi = isNearbyWifiGranted(context)
         val notif = isNotificationsGranted(context)
         val gps = isLocationServicesEnabled(context)
+        val battery = isBatteryOptimizationIgnored(context)
+        val wifiOn = isWifiEnabled(context)
 
         val missing = buildList {
             if (!loc) add("Precise Location (Wi-Fi SSID/BSSID & LAN)")
             if (!wifi) add("Nearby Wi-Fi Devices (Android 13+)")
             if (!bt) add("Bluetooth Scan & Connect (BLE Recon)")
-            if (!notif) add("Notifications (Scheduled Threat Alerts)")
+            if (!notif) add("Notifications (Foreground & Threat Alerts)")
             if (!gps) add("Device Location Services (GPS toggle OFF)")
+        }
+
+        val bgMissing = buildList {
+            if (!bgLoc) add("Background Location ('Allow all the time' for scheduled Wi-Fi/BSSID scans)")
+            if (!battery) add("Unrestricted Battery (Prevents Android/OEM from killing background scans)")
         }
 
         return PermissionStatusSummary(
             locationGranted = loc,
+            backgroundLocationGranted = bgLoc,
             bluetoothGranted = bt,
             nearbyWifiGranted = wifi,
             notificationsGranted = notif,
             locationServicesEnabled = gps,
-            missingLabels = missing
+            batteryOptimizationIgnored = battery,
+            wifiEnabled = wifiOn,
+            missingLabels = missing,
+            backgroundMissingLabels = bgMissing
         )
     }
 
@@ -130,5 +179,24 @@ object PermissionHelper {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         runCatching { context.startActivity(intent) }
+    }
+
+    fun requestIgnoreBatteryOptimizations(context: Context) {
+        val direct = Intent(
+            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+            Uri.parse("package:${context.packageName}")
+        ).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val opened = runCatching {
+            context.startActivity(direct)
+            true
+        }.getOrDefault(false)
+        if (!opened) {
+            val fallback = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            runCatching { context.startActivity(fallback) }
+        }
     }
 }

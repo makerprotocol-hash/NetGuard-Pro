@@ -1,0 +1,34 @@
+name: Feature Request
+description: Propose a new diagnostic capability, export format, or milestone item for NetGuard Pro
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check `ROADMAP.md` first to see whether your idea is already scheduled in Milestones M3–M5.
+  - type: dropdown
+    id: milestone_fit
+    attributes:
+      label: Closest Milestone Area
+      options:
+        - M3 — Continuous Watchdog & Diff Alerts
+        - M4 — IPv6, Deep Discovery & Enterprise Exports
+        - M5 — Production Play Track & Team Workspace
+        - New Idea / Other
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Use Case
+      description: What real-world network administration or security audit workflow does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed Capability
+      description: Describe how the feature should work in NetGuard Pro.
+    validations:
+      required: true

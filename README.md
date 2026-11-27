@@ -6,11 +6,12 @@
 
 <p align="center">
   <strong>Professional Native Android Network Security, LAN Reconnaissance &amp; Topology Scanner</strong><br/>
-  Built and made by <strong>ProtocolMaker</strong> — <strong>Walid Benbouzid</strong> &bull;
-  <a href="mailto:protocolmaker@gmail.com">protocolmaker@gmail.com</a>
+  Built and made by <strong>MakerProtocol</strong> — <strong>Walid Benbouzid</strong> &bull;
+  <a href="mailto:makerprotocol@gmail.com">makerprotocol@gmail.com</a>
 </p>
 
 <p align="center">
+  <img src="https://img.shields.io/badge/Release-v1.1.0-7C4DFF?style=for-the-badge" alt="Release v1.1.0" />
   <img src="https://img.shields.io/badge/Platform-Android%20(APK)-00E5FF?style=for-the-badge" alt="Platform Android" />
   <img src="https://img.shields.io/badge/Language-Kotlin%20%2B%20Compose-1E88E5?style=for-the-badge" alt="Kotlin and Compose" />
   <img src="https://img.shields.io/badge/Min%20SDK-26%20%7C%20Target%20SDK-36-00C853?style=for-the-badge" alt="SDK Support" />
@@ -49,36 +50,63 @@
 
 ---
 
-## Installable APK
+## Release &amp; Installable APK (`v1.1.0`)
 
-A pre-built debug APK is included at:
+A pre-built **v1.1.0** (`versionCode = 2`) APK and SHA-256 verification file are included at:
 
 ```text
 the apk ready/NetGuardPro.apk
+the apk ready/SHA256SUMS.txt
 ```
+
+Verify the APK checksum before installing:
+
+```bash
+sha256sum -c "the apk ready/SHA256SUMS.txt"
+```
+
+See [RELEASE_NOTES.md](RELEASE_NOTES.md) and [CHANGELOG.md](CHANGELOG.md) for everything included in `v1.1.0`.
+
+---
+
+## Roadmap, Milestones &amp; Governance
+
+| Milestone | Version | Status | Focus |
+| :--- | :--- | :--- | :--- |
+| **M1** | `v1.0.0` | Completed | Core LAN/Topology, Port/CVE, SSL/DNS, Wi-Fi/BLE Radar &amp; AI Analyst |
+| **M2** | `v1.1.0` | Released | Background location &amp; Doze permissions, non-synthetic telemetry, persistent map |
+| **M3** | `v1.2.0` | Planned | Scheduled WorkManager watchdog, rogue-device alerts &amp; port-drift diffs |
+| **M4** | `v1.3.0` | Planned | IPv6 neighbor discovery, SNMP/mDNS tree, TLS/SSH fingerprint tracking &amp; SARIF |
+| **M5** | `v2.0.0` | Future | Signed Play AAB track, encrypted team workspaces &amp; tablet split-pane |
+
+- **Full Roadmap &amp; Milestones:** [ROADMAP.md](ROADMAP.md)
+- **Version History:** [CHANGELOG.md](CHANGELOG.md)
+- **Release Checklist &amp; Signing:** [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md)
+- **Security Policy:** [SECURITY.md](SECURITY.md)
+- **Issue &amp; Contributor Rules:** [CONTRIBUTING.md](CONTRIBUTING.md)
 
 ---
 
 ## Author &amp; Credits
 
-- **Creator / Lead Developer:** Walid Benbouzid (**ProtocolMaker**)
-- **Brand:** ProtocolMaker
-- **Contact Email:** [protocolmaker@gmail.com](mailto:protocolmaker@gmail.com)
+- **Creator / Lead Developer:** Walid Benbouzid (**MakerProtocol**)
+- **Brand:** MakerProtocol
+- **Contact Email:** [makerprotocol@gmail.com](mailto:makerprotocol@gmail.com)
 
 ---
 
 ## Legal Notice, Copyright &amp; Anti-Theft Protection
 
-> **Copyright &copy; 2026 Walid Benbouzid (ProtocolMaker). All Rights Reserved.**
+> **Copyright &copy; 2026 Walid Benbouzid (MakerProtocol). All Rights Reserved.**
 
-This software (**NetGuard Pro**), including without limitation all Kotlin/Java source code, Jetpack Compose UI designs, custom vector/canvas graphics, banner artwork, OUI &amp; CVE databases, architecture, documentation, and compiled APK binaries (`NetGuardPro.apk`), is the **exclusive intellectual property of Walid Benbouzid / ProtocolMaker (`protocolmaker@gmail.com`)**.
+This software (**NetGuard Pro**), including without limitation all Kotlin/Java source code, Jetpack Compose UI designs, custom vector/canvas graphics, banner artwork, OUI &amp; CVE databases, architecture, documentation, and compiled APK binaries (`NetGuardPro.apk`), is the **exclusive intellectual property of Walid Benbouzid / MakerProtocol (`makerprotocol@gmail.com`)**.
 
 **Strictly Prohibited Without Prior Written Permission:**
 1. **No Unauthorized Copying or Cloning:** You may **not** copy, clone, fork for redistribution, mirror, or publish this repository or application under your own or another name.
 2. **No Rebranding or Resale:** You may **not** remove or alter author attribution, copyright notices, or branding, nor repackage, re-upload, sell, sublicense, or monetize NetGuard Pro on Google Play or any third-party store.
-3. **No Reverse Engineering or Derivative Distribution:** Decompiling, disassembling, extracting proprietary assets, or distributing modified APKs or source derivatives without an explicit signed license from **Walid Benbouzid (ProtocolMaker)** is strictly forbidden.
+3. **No Reverse Engineering or Derivative Distribution:** Decompiling, disassembling, extracting proprietary assets, or distributing modified APKs or source derivatives without an explicit signed license from **Walid Benbouzid (MakerProtocol)** is strictly forbidden.
 
-To request licensing, commercial partnerships, or authorized usage rights, contact **[protocolmaker@gmail.com](mailto:protocolmaker@gmail.com)**. Unauthorized use or theft of this codebase or APK will be pursued under applicable copyright and intellectual property laws.
+To request licensing, commercial partnerships, or authorized usage rights, contact **[makerprotocol@gmail.com](mailto:makerprotocol@gmail.com)**. Unauthorized use or theft of this codebase or APK will be pursued under applicable copyright and intellectual property laws.
 
 ---
 

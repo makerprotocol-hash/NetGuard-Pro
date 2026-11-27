@@ -45,7 +45,7 @@ class ScheduledScanWorker(
         val db = NetGuardDatabase.getInstance(applicationContext)
         val previousScore = db.scanDao().getLatestScan()?.threatScore ?: -1
 
-        val seeder = AssetCatalogSeeder(applicationContext, db.cveDao())
+        val seeder = AssetCatalogSeeder(applicationContext, db.cveDao(), db.ouiDao())
         val engine = NetworkScannerEngine(
             context = applicationContext,
             cveDao = db.cveDao(),
@@ -60,7 +60,7 @@ class ScheduledScanWorker(
                 settings = settings,
                 onProgress = {}
             )
-            val uid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull() ?: "local"
+            val uid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull() ?: "guest"
             db.scanDao().upsertScan(
                 LocalScanEntity(
                     id = report.localId,
@@ -76,15 +76,17 @@ class ScheduledScanWorker(
                 )
             )
             prefs.saveLastWidgetSummary(report.target, report.threatScore, report.riskLevel.name)
-            NetGuardWidgetProvider.refreshAll(applicationContext)
+            runCatching { NetGuardWidgetProvider.refreshAll(applicationContext) }
 
             if (previousScore in 0 until report.threatScore) {
-                postSecurityAlert(
-                    target = report.target,
-                    oldScore = previousScore,
-                    newScore = report.threatScore,
-                    risk = report.riskLevel.name
-                )
+                runCatching {
+                    postSecurityAlert(
+                        target = report.target,
+                        oldScore = previousScore,
+                        newScore = report.threatScore,
+                        risk = report.riskLevel.name
+                    )
+                }
             }
             Result.success()
         }.getOrElse {
@@ -112,7 +114,7 @@ class ScheduledScanWorker(
         )
 
         val notification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_shield)
             .setContentTitle("New Threat Detected on $target")
             .setContentText("Threat score increased from $oldScore to $newScore ($risk).")
             .setPriority(NotificationCompat.PRIORITY_HIGH)

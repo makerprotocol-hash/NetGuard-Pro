@@ -252,7 +252,7 @@ private fun NetGuardAuthenticatedApp(
         factory = viewModelFactory {
             initializer {
                 val db = NetGuardDatabase.getInstance(appContext)
-                val seeder = AssetCatalogSeeder(appContext, db.cveDao())
+                val seeder = AssetCatalogSeeder(appContext, db.cveDao(), db.ouiDao())
                 val intelClient = ExternalIntelClient()
                 val prefs = SecurePrefsManager(appContext)
                 val engine = NetworkScannerEngine(
@@ -281,6 +281,7 @@ private fun NetGuardAuthenticatedApp(
 
     val settings by vm.settings.collectAsStateWithLifecycle()
     val scanState by vm.scanState.collectAsStateWithLifecycle()
+    val partialHosts by vm.lastPartialHosts.collectAsStateWithLifecycle()
     val activeReport by vm.activeReport.collectAsStateWithLifecycle()
     val aiState by vm.aiState.collectAsStateWithLifecycle()
     val historyState by vm.historyState.collectAsStateWithLifecycle()
@@ -517,6 +518,7 @@ private fun NetGuardAuthenticatedApp(
                             RouterDevicesScreen(
                                 report = activeReport,
                                 scanState = scanState,
+                                cachedHosts = partialHosts,
                                 useRootMode = settings.useRootMode,
                                 onRefreshLan = { vm.refreshRouterAndDevices() },
                                 onScanTarget = { target, profile -> vm.startScan(target, profile, navigateToResults = true) }
@@ -543,6 +545,7 @@ private fun NetGuardAuthenticatedApp(
                                 strings = strings,
                                 report = activeReport,
                                 scanState = scanState,
+                                cachedHosts = partialHosts,
                                 onRefreshLan = { vm.refreshRouterAndDevices() },
                                 onScanTarget = { target, profile -> vm.startScan(target, profile, navigateToResults = true) }
                             )

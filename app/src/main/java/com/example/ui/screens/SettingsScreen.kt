@@ -74,6 +74,7 @@ import androidx.credentials.CredentialManager
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.BuildConfig
 import com.example.auth.signOut
 import com.example.model.AppLanguage
 import com.example.model.ScannerSettings
@@ -115,6 +116,11 @@ fun SettingsScreen(
     var permissionStatus by remember { mutableStateOf(PermissionHelper.checkStatus(context)) }
     val permLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        permissionStatus = PermissionHelper.checkStatus(context)
+    }
+    val bgLocLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
     ) {
         permissionStatus = PermissionHelper.checkStatus(context)
     }
@@ -229,10 +235,13 @@ fun SettingsScreen(
                 icon = Icons.Default.Security
             ) {
                 PermissionStatusRow("Precise Location (Wi-Fi SSID/BSSID)", permissionStatus.locationGranted)
+                PermissionStatusRow("Background Location (Allow all the time)", permissionStatus.backgroundLocationGranted, optionalLabel = "RECOMMENDED")
                 PermissionStatusRow("Nearby Wi-Fi Devices (Android 13+)", permissionStatus.nearbyWifiGranted)
                 PermissionStatusRow("Bluetooth Scan & Connect (BLE)", permissionStatus.bluetoothGranted)
-                PermissionStatusRow("Notifications (Scheduled Alerts)", permissionStatus.notificationsGranted)
+                PermissionStatusRow("Notifications (Foreground & Threat Alerts)", permissionStatus.notificationsGranted)
                 PermissionStatusRow("Device Location Services (GPS)", permissionStatus.locationServicesEnabled)
+                PermissionStatusRow("Unrestricted Battery (Prevent BG kills)", permissionStatus.batteryOptimizationIgnored, optionalLabel = "RECOMMENDED")
+                PermissionStatusRow("Wi-Fi Radio Enabled", permissionStatus.wifiEnabled, optionalLabel = "OFF")
 
                 Row(
                     modifier = Modifier
@@ -246,6 +255,23 @@ fun SettingsScreen(
                             modifier = Modifier.testTag("settings_grant_permissions_button")
                         ) {
                             Text("Grant All")
+                        }
+                    }
+                    val bgPerm = PermissionHelper.backgroundLocationPermissionOrNull()
+                    if (permissionStatus.locationGranted && !permissionStatus.backgroundLocationGranted && bgPerm != null) {
+                        OutlinedButton(
+                            onClick = { bgLocLauncher.launch(bgPerm) },
+                            modifier = Modifier.testTag("settings_background_location_button")
+                        ) {
+                            Text("Background Location")
+                        }
+                    }
+                    if (!permissionStatus.batteryOptimizationIgnored) {
+                        OutlinedButton(
+                            onClick = { PermissionHelper.requestIgnoreBatteryOptimizations(context) },
+                            modifier = Modifier.testTag("settings_battery_unrestricted_button")
+                        ) {
+                            Text("Unrestricted Battery")
                         }
                     }
                     OutlinedButton(
@@ -819,7 +845,7 @@ fun SettingsScreen(
                 title = "About NetGuard Pro",
                 icon = Icons.Default.Info
             ) {
-                Text("NetGuard Pro v1.0.0", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text("NetGuard Pro v${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Text(
                     text = strings.attribution,
                     style = MaterialTheme.typography.bodySmall,
@@ -955,7 +981,8 @@ private fun ModuleSwitchRow(
 @Composable
 private fun PermissionStatusRow(
     label: String,
-    granted: Boolean
+    granted: Boolean,
+    optionalLabel: String = "REQUIRED"
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -970,7 +997,7 @@ private fun PermissionStatusRow(
                 .padding(end = 8.dp)
         )
         Text(
-            text = if (granted) "GRANTED" else "REQUIRED",
+            text = if (granted) "GRANTED" else optionalLabel,
             style = MaterialTheme.typography.labelSmall,
             color = if (granted) RiskLowGreen else RiskHighOrange,
             fontWeight = FontWeight.Bold

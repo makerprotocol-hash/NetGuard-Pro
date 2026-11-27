@@ -140,15 +140,16 @@ class LocalNetworkModules(private val context: Context) {
                 else -> rawBssid
             }
 
-            val rssi = wifiInfo?.rssi?.takeIf { it > -127 } ?: -65
-            val freq = wifiInfo?.frequency?.takeIf { it > 0 } ?: 2412
+            val rssi = wifiInfo?.rssi?.takeIf { it in -126..-1 } ?: 0
+            val freq = wifiInfo?.frequency?.takeIf { it > 100 } ?: 0
             val speed = wifiInfo?.linkSpeed?.takeIf { it > 0 } ?: 0
             val band = when {
                 freq >= 5925 -> "6 GHz"
                 freq >= 4900 -> "5 GHz"
-                else -> "2.4 GHz"
+                freq > 0 -> "2.4 GHz"
+                else -> "Unknown"
             }
-            val channel = frequencyToChannel(freq)
+            val channel = if (freq > 0) frequencyToChannel(freq) else 0
             val security = detectSecurityType(wifiInfo)
             val riskFlag = when {
                 !hasLocationPerm -> "INFO: Grant Precise Location permission to inspect SSID/BSSID & neighbor APs"
@@ -214,37 +215,43 @@ class LocalNetworkModules(private val context: Context) {
 
     @RequiresApi(Build.VERSION_CODES.S)
     private suspend fun fetchWifiInfoWithLocationFlag(cm: ConnectivityManager): WifiInfo? {
-        return withTimeoutOrNull(900L) {
-            suspendCancellableCoroutine { cont ->
-                val request = NetworkRequest.Builder()
-                    .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
-                    .build()
-                val callback = object : ConnectivityManager.NetworkCallback(
-                    FLAG_INCLUDE_LOCATION_INFO
-                ) {
-                    override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
-                        val info = caps.transportInfo as? WifiInfo
-                        if (info != null && cont.isActive) {
-                            cont.resume(info)
+        val request = NetworkRequest.Builder()
+            .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+            .build()
+        var registered = false
+        var activeCallback: ConnectivityManager.NetworkCallback? = null
+        return try {
+            withTimeoutOrNull(900L) {
+                suspendCancellableCoroutine { cont ->
+                    val callback = object : ConnectivityManager.NetworkCallback(
+                        FLAG_INCLUDE_LOCATION_INFO
+                    ) {
+                        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                            val info = caps.transportInfo as? WifiInfo
+                            if (info != null && cont.isActive) {
+                                cont.resume(info)
+                            }
+                        }
+
+                        override fun onUnavailable() {
+                            if (cont.isActive) cont.resume(null)
                         }
                     }
+                    activeCallback = callback
+                    registered = runCatching {
+                        cm.registerNetworkCallback(request, callback)
+                        true
+                    }.getOrDefault(false)
 
-                    override fun onUnavailable() {
-                        if (cont.isActive) cont.resume(null)
+                    if (!registered && cont.isActive) {
+                        cont.resume(null)
                     }
                 }
-                val registered = runCatching {
-                    cm.registerNetworkCallback(request, callback)
-                    true
-                }.getOrDefault(false)
-
-                if (!registered) {
-                    if (cont.isActive) cont.resume(null)
-                    return@suspendCancellableCoroutine
-                }
-
-                cont.invokeOnCancellation {
-                    runCatching { cm.unregisterNetworkCallback(callback) }
+            }
+        } finally {
+            if (registered) {
+                activeCallback?.let { cb ->
+                    runCatching { cm.unregisterNetworkCallback(cb) }
                 }
             }
         }
@@ -280,7 +287,7 @@ class LocalNetworkModules(private val context: Context) {
                         discovered[addr] = BluetoothDeviceInfo(
                             name = devName,
                             address = addr,
-                            rssi = -55,
+                            rssi = 0,
                             serviceUuids = uuids,
                             paired = true
                         )
@@ -414,18 +421,24 @@ class LocalNetworkModules(private val context: Context) {
 
     suspend fun discoverMdnsServices(timeoutMs: Long = 3500L): List<MdnsServiceInfo> =
         withContext(Dispatchers.IO) {
-            val wm = appContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
-            val lock = wm?.createMulticastLock("netguard_mdns")?.apply {
-                setReferenceCounted(false)
-                runCatching { acquire() }
-            }
-            val nsd = appContext.getSystemService(Context.NSD_SERVICE) as? NsdManager
-            if (nsd == null) {
-                runCatching { if (lock?.isHeld == true) lock.release() }
-                return@withContext emptyList()
-            }
+            val wm = runCatching { appContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager }.getOrNull()
+            val lock = runCatching {
+                wm?.createMulticastLock("netguard_mdns")?.apply {
+                    setReferenceCounted(false)
+                    acquire()
+                }
+            }.getOrNull()
 
             try {
+                // Run direct multicast mDNS query first so Apple/Google/printer TXT models always work even if NsdManager fails
+                val directMdns = runCatching { DeviceClassifier.queryMdnsMulticast(timeoutMs = 1100) }
+                    .getOrDefault(emptyList())
+
+                val nsd = runCatching { appContext.getSystemService(Context.NSD_SERVICE) as? NsdManager }.getOrNull()
+                if (nsd == null) {
+                    return@withContext directMdns
+                }
+
                 val types = listOf(
                     "_companion-link._tcp.",
                     "_apple-mobdev2._tcp.",
@@ -445,72 +458,87 @@ class LocalNetworkModules(private val context: Context) {
                     "_hap._tcp."
                 )
                 val rawFound = Collections.synchronizedMap(linkedMapOf<String, NsdServiceInfo>())
-                val perTypeWindow = (timeoutMs / types.size).coerceIn(240L, 500L)
-
-                // Run direct multicast mDNS query in parallel with NsdManager for richer Apple/Android TXT model info
-                val directMdns = DeviceClassifier.queryMdnsMulticast(timeoutMs = 1100)
+                val perTypeWindow = (timeoutMs / types.size).coerceIn(200L, 420L)
 
                 for (svcType in types) {
-                    withTimeoutOrNull(perTypeWindow) {
-                        suspendCancellableCoroutine<Unit> { cont ->
-                            val listener = object : NsdManager.DiscoveryListener {
-                                override fun onDiscoveryStarted(regType: String) {}
-                                override fun onServiceFound(serviceInfo: NsdServiceInfo) {
-                                    val key = "${serviceInfo.serviceName}|$svcType"
-                                    rawFound.putIfAbsent(key, serviceInfo)
+                    runCatching {
+                        withTimeoutOrNull(perTypeWindow) {
+                            suspendCancellableCoroutine<Unit> { cont ->
+                                val stopped = java.util.concurrent.atomic.AtomicBoolean(false)
+                                var listenerRef: NsdManager.DiscoveryListener? = null
+                                fun safeStop() {
+                                    if (stopped.compareAndSet(false, true)) {
+                                        listenerRef?.let { l -> runCatching { nsd.stopServiceDiscovery(l) } }
+                                    }
                                 }
-                                override fun onServiceLost(serviceInfo: NsdServiceInfo) {}
-                                override fun onDiscoveryStopped(serviceType: String) {
+
+                                val listener = object : NsdManager.DiscoveryListener {
+                                    override fun onDiscoveryStarted(regType: String) {}
+                                    override fun onServiceFound(serviceInfo: NsdServiceInfo) {
+                                        val key = "${serviceInfo.serviceName}|$svcType"
+                                        rawFound.putIfAbsent(key, serviceInfo)
+                                    }
+                                    override fun onServiceLost(serviceInfo: NsdServiceInfo) {}
+                                    override fun onDiscoveryStopped(serviceType: String) {
+                                        stopped.set(true)
+                                        if (cont.isActive) cont.resume(Unit)
+                                    }
+                                    override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
+                                        safeStop()
+                                        if (cont.isActive) cont.resume(Unit)
+                                    }
+                                    override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {
+                                        stopped.set(true)
+                                        if (cont.isActive) cont.resume(Unit)
+                                    }
+                                }
+                                listenerRef = listener
+                                val started = runCatching {
+                                    nsd.discoverServices(svcType, NsdManager.PROTOCOL_DNS_SD, listener)
+                                    true
+                                }.getOrDefault(false)
+                                if (!started) {
+                                    stopped.set(true)
                                     if (cont.isActive) cont.resume(Unit)
                                 }
-                                override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
-                                    runCatching { nsd.stopServiceDiscovery(this) }
-                                    if (cont.isActive) cont.resume(Unit)
-                                }
-                                override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {
-                                    if (cont.isActive) cont.resume(Unit)
-                                }
-                            }
-                            val started = runCatching {
-                                nsd.discoverServices(svcType, NsdManager.PROTOCOL_DNS_SD, listener)
-                                true
-                            }.getOrDefault(false)
-                            if (!started && cont.isActive) {
-                                cont.resume(Unit)
-                            }
-                            cont.invokeOnCancellation {
-                                runCatching { nsd.stopServiceDiscovery(listener) }
+                                cont.invokeOnCancellation { safeStop() }
                             }
                         }
                     }
                 }
 
-                // Sequentially resolve found NsdServiceInfo items to retrieve real host IP, port, and TXT attributes
+                // Sequentially resolve top NsdServiceInfo items within a bounded budget
                 val resolvedList = mutableListOf<MdnsServiceInfo>()
-                for ((key, info) in rawFound.entries.take(36)) {
-                    val svcType = key.substringAfter("|").trimEnd('.')
-                    val resolved = resolveSingleNsdService(nsd, info) ?: info
-                    @Suppress("DEPRECATION")
-                    val hostAddr = resolved.host?.hostAddress ?: "local"
-                    val svcPort = resolved.port.takeIf { it > 0 } ?: 5353
-                    val attrs = runCatching {
-                        resolved.attributes.entries.mapNotNull { (k, v) ->
-                            val valStr = v?.let { String(it, Charsets.UTF_8) }?.trim().orEmpty()
-                            if (valStr.isNotBlank() && k in setOf("model", "md", "fn", "am", "rpMd")) valStr else null
+                runCatching {
+                    withTimeoutOrNull(3200L) {
+                        for ((key, info) in rawFound.entries.take(18)) {
+                            val svcType = key.substringAfter("|").trimEnd('.')
+                            val resolved = runCatching { resolveSingleNsdService(nsd, info) }.getOrNull() ?: info
+                            @Suppress("DEPRECATION")
+                            val hostAddr = resolved.host?.hostAddress ?: "local"
+                            val svcPort = resolved.port.takeIf { it > 0 } ?: 5353
+                            val attrs = runCatching {
+                                resolved.attributes.entries.mapNotNull { (k, v) ->
+                                    val valStr = v?.let { String(it, Charsets.UTF_8) }?.trim().orEmpty()
+                                    if (valStr.isNotBlank() && k in setOf("model", "md", "fn", "am", "rpMd")) valStr else null
+                                }
+                            }.getOrDefault(emptyList())
+                            val baseName = resolved.serviceName ?: info.serviceName
+                            val enrichedName = if (attrs.isNotEmpty() && !baseName.contains(attrs.first(), true)) {
+                                "$baseName (${attrs.first()})"
+                            } else baseName
+                            resolvedList += MdnsServiceInfo(
+                                serviceName = enrichedName,
+                                serviceType = svcType,
+                                hostIp = hostAddr,
+                                port = svcPort
+                            )
                         }
-                    }.getOrDefault(emptyList())
-                    val baseName = resolved.serviceName ?: info.serviceName
-                    val enrichedName = if (attrs.isNotEmpty() && !baseName.contains(attrs.first(), true)) {
-                        "$baseName (${attrs.first()})"
-                    } else baseName
-                    resolvedList += MdnsServiceInfo(
-                        serviceName = enrichedName,
-                        serviceType = svcType,
-                        hostIp = hostAddr,
-                        port = svcPort
-                    )
+                    }
                 }
                 (resolvedList + directMdns).distinctBy { "${it.hostIp}|${it.serviceName}" }
+            } catch (_: Throwable) {
+                emptyList()
             } finally {
                 runCatching { if (lock?.isHeld == true) lock.release() }
             }
@@ -565,9 +593,9 @@ class LocalNetworkModules(private val context: Context) {
         val vendor = guessRouterVendor("$serverBanner $title")
         val upnpOnGateway = upnpDevices.any { it.ip == gatewayIp }
         val advisory = if (reachable) {
-            "Admin interface reachable at $scheme://$gatewayIp:$reachablePort. Verify default vendor passwords are changed, disable remote WAN management, and review UPnP port forwarding."
+            "Admin interface reachable at $scheme://$gatewayIp:$reachablePort. Verify default vendor passwords are changed, disable remote WAN management in router settings (not verifiable from inside LAN), and review UPnP port forwarding."
         } else {
-            "Gateway web admin portal did not respond on ports 80/443/8080/8443."
+            "Gateway web admin portal did not respond on ports 80/443/8080/8443. External WAN exposure cannot be verified from inside LAN."
         }
 
         RouterAuditInfo(

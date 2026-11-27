@@ -531,7 +531,13 @@ fun LocalNetworkTab(report: ScanReport) {
                         }
                         KeyValueLine("SSID / BSSID", "${w.ssid} (${w.bssid})")
                         KeyValueLine("Security", w.securityType)
-                        KeyValueLine("Radio", "${w.bandLabel} • Ch ${w.channel} • ${w.rssiDbm} dBm • ${w.linkSpeedMbps} Mbps")
+                        val radioSummary = buildList {
+                            if (w.bandLabel.isNotBlank() && w.bandLabel != "Unknown") add(w.bandLabel)
+                            if (w.channel > 0) add("Ch ${w.channel}")
+                            if (w.rssiDbm < 0) add("${w.rssiDbm} dBm")
+                            if (w.linkSpeedMbps > 0) add("${w.linkSpeedMbps} Mbps")
+                        }.joinToString(" • ").ifBlank { "Radio details restricted by OS" }
+                        KeyValueLine("Radio", radioSummary)
                         KeyValueLine("Local / Gateway", "${w.localIp} -> ${w.gatewayIp}")
                         w.riskFlag?.let {
                             Text(it, color = RiskCriticalRed, style = MaterialTheme.typography.labelMedium)
@@ -609,7 +615,11 @@ fun LocalNetworkTab(report: ScanReport) {
                             color = if (b.paired) MaterialTheme.colorScheme.onSurfaceVariant else RiskMediumYellow
                         )
                     }
-                    Text("${b.rssi} dBm", style = MaterialTheme.typography.labelMedium)
+                    Text(
+                        text = if (b.rssi < 0) "${b.rssi} dBm" else "Not nearby",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (b.rssi < 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }

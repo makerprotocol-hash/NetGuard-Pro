@@ -120,8 +120,8 @@ object WifiSpectrumScanner {
                 evilTwinSsids = emptyList(),
                 channels24 = emptyList(),
                 channels5 = emptyList(),
-                bestChannel24 = 1,
-                bestChannel5 = 36,
+                bestChannel24 = 0,
+                bestChannel5 = 0,
                 scanDurationMs = System.currentTimeMillis() - start,
                 permissionMissingNote = missingReason
             )
@@ -134,9 +134,10 @@ object WifiSpectrumScanner {
         }.getOrDefault("")
 
         // Trigger active OS scan (falls back gracefully to cached scanResults if OS scan throttled)
-        if (wm != null && wm.isWifiEnabled) {
+        val wifiEnabled = wm?.isWifiEnabled == true
+        val scanStartedOk = if (wm != null && wifiEnabled) {
             triggerActiveWifiScan(appContext, wm)
-        }
+        } else false
 
         val rawResults: List<ScanResult> = runCatching {
             wm?.scanResults.orEmpty()
@@ -175,7 +176,15 @@ object WifiSpectrumScanner {
                 val widthMhz = parseChannelWidth(sr)
                 val standard = parseWifiStandard(sr)
                 val rssi = sr.level
-                val sigPct = WifiManager.calculateSignalLevel(rssi, 100).coerceIn(0, 100)
+                val sigPct = (wm?.let { mgr ->
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        val maxLvl = mgr.maxSignalLevel.coerceAtLeast(1)
+                        (mgr.calculateSignalLevel(rssi) * 100) / maxLvl
+                    } else {
+                        @Suppress("DEPRECATION")
+                        WifiManager.calculateSignalLevel(rssi, 100)
+                    }
+                } ?: 0).coerceIn(0, 100)
                 val distM = NetworkTelemetryHelper.estimateDistanceMetersFromRssi(rssi, freq)
                 val distFt = NetworkTelemetryHelper.metersToFeet(distM)
                 val connected = activeBssid.isNotBlank() && bssid.equals(activeBssid, ignoreCase = true)
@@ -239,9 +248,11 @@ object WifiSpectrumScanner {
                 avgRssi = if (hits.isNotEmpty()) hits.map { it.rssiDbm }.average().toInt() else -100
             )
         }
-        val best24 = listOf(1, 6, 11).minByOrNull { nonOverlap ->
-            mapped.count { it.bandLabel == "2.4 GHz" && kotlin.math.abs(it.channel - nonOverlap) <= 2 }
-        } ?: 1
+        val best24 = if (mapped.isEmpty()) 0 else {
+            listOf(1, 6, 11).minByOrNull { nonOverlap ->
+                mapped.count { it.bandLabel == "2.4 GHz" && kotlin.math.abs(it.channel - nonOverlap) <= 2 }
+            } ?: 0
+        }
 
         val ch5Candidates = listOf(36, 40, 44, 48, 149, 153, 157, 161)
         val ch5List = ch5Candidates.map { ch ->
@@ -253,11 +264,14 @@ object WifiSpectrumScanner {
                 avgRssi = if (hits.isNotEmpty()) hits.map { it.rssiDbm }.average().toInt() else -100
             )
         }
-        val best5 = ch5List.minByOrNull { it.apCount }?.channel ?: 36
+        val best5 = if (mapped.isEmpty()) 0 else (ch5List.minByOrNull { it.apCount }?.channel ?: 0)
 
-        val permNote = if (!hasWifi && mapped.isEmpty()) {
-            "Grant Nearby Wi-Fi Devices permission for complete Wi-Fi scan results."
-        } else null
+        val permNote = when {
+            !wifiEnabled -> "Wi-Fi radio is turned OFF. Enable Wi-Fi to scan nearby access points."
+            !hasWifi && mapped.isEmpty() -> "Grant Nearby Wi-Fi Devices permission for complete Wi-Fi scan results."
+            mapped.isEmpty() && !scanStartedOk -> "Android OS throttled active Wi-Fi scanning and no cached APs were found. Wait ~30s or toggle Wi-Fi scan throttling in Developer Options."
+            else -> null
+        }
 
         WifiSpectrumSnapshot(
             timestampMillis = System.currentTimeMillis(),
@@ -280,13 +294,13 @@ object WifiSpectrumScanner {
         )
     }
 
-    private suspend fun triggerActiveWifiScan(context: Context, wm: WifiManager) {
-        withTimeoutOrNull(3_200L) {
-            suspendCancellableCoroutine<Unit> { cont ->
+    private suspend fun triggerActiveWifiScan(context: Context, wm: WifiManager): Boolean {
+        return withTimeoutOrNull(3_200L) {
+            suspendCancellableCoroutine<Boolean> { cont ->
                 val receiver = object : BroadcastReceiver() {
                     override fun onReceive(c: Context?, intent: Intent?) {
                         runCatching { context.unregisterReceiver(this) }
-                        if (cont.isActive) cont.resume(Unit)
+                        if (cont.isActive) cont.resume(true)
                     }
                 }
                 val filter = IntentFilter(WifiManager.SCAN_RESULTS_AVAILABLE_ACTION)
@@ -304,14 +318,14 @@ object WifiSpectrumScanner {
                 val started = runCatching { wm.startScan() }.getOrDefault(false)
                 if (!started || !registered) {
                     if (registered) runCatching { context.unregisterReceiver(receiver) }
-                    if (cont.isActive) cont.resume(Unit)
+                    if (cont.isActive) cont.resume(started)
                     return@suspendCancellableCoroutine
                 }
                 cont.invokeOnCancellation {
                     runCatching { context.unregisterReceiver(receiver) }
                 }
             }
-        }
+        } ?: false
     }
 
     @Suppress("DEPRECATION")

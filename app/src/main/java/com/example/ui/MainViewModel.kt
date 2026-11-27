@@ -112,6 +112,7 @@ class MainViewModel(
     val settings: StateFlow<ScannerSettings> = _settings.asStateFlow()
 
     val scanState: StateFlow<ScanExecutionState> = ScanServiceCoordinator.scanState
+    val lastPartialHosts: StateFlow<List<DiscoveredHost>> = ScanServiceCoordinator.lastKnownPartialHosts
 
     private val _activeReport = MutableStateFlow<ScanReport?>(null)
     val activeReport: StateFlow<ScanReport?> = _activeReport.asStateFlow()
@@ -146,6 +147,22 @@ class MainViewModel(
                 _cveCount.value = cveDao.count()
                 if (!isGuestMode) {
                     scanDao.migrateUserScans(GUEST_USER_ID, currentUserId)
+                }
+                if (_activeReport.value == null) {
+                    val cached = scanDao.getLatestScanForUser(currentUserId)
+                    if (cached != null) {
+                        val parsed = ScanJsonSerializer.deserializeFull(cached.rawJson, cached.id)
+                        if (parsed != null && _activeReport.value == null) {
+                            val hydrated = parsed.copy(
+                                localId = cached.id,
+                                aiReport = cached.aiReport ?: parsed.aiReport
+                            )
+                            _activeReport.value = hydrated
+                            if (!hydrated.aiReport.isNullOrBlank() && _aiState.value is AiReportUiState.Idle) {
+                                _aiState.value = AiReportUiState.Success(hydrated.aiReport)
+                            }
+                        }
+                    }
                 }
             }
         }

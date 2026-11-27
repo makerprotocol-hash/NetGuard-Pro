@@ -67,6 +67,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -91,9 +92,13 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.ConnectedDeviceDetail
+import com.example.model.DiscoveredHost
+import com.example.model.PortResult
+import com.example.model.PortState
 import com.example.model.RiskLevel
 import com.example.model.ScanProfile
 import com.example.model.ScanReport
+import com.example.scanner.DeviceClassifier
 import com.example.scanner.NetworkTelemetryHelper
 import com.example.ui.ScanExecutionState
 import com.example.ui.components.RiskLevelBadge
@@ -118,6 +123,7 @@ import kotlin.math.sin
 fun RouterDevicesScreen(
     report: ScanReport?,
     scanState: ScanExecutionState = ScanExecutionState.Idle,
+    cachedHosts: List<DiscoveredHost> = emptyList(),
     useRootMode: Boolean = false,
     showHeaderControls: Boolean = true,
     onRefreshLan: () -> Unit = {},
@@ -132,14 +138,57 @@ fun RouterDevicesScreen(
         }
     }
 
-    var searchQuery by remember { mutableStateOf("") }
-    var filterMode by remember { mutableStateOf("ALL") }
-    var showProximityMap by remember { mutableStateOf(true) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var filterMode by rememberSaveable { mutableStateOf("ALL") }
+    var showProximityMap by rememberSaveable { mutableStateOf(true) }
     var inspectedDevice by remember { mutableStateOf<ConnectedDeviceDetail?>(null) }
 
     val isScanning = scanState is ScanExecutionState.Scanning
     val scanningState = scanState as? ScanExecutionState.Scanning
-    val devices = report?.connectedDevices.orEmpty()
+    val errorState = scanState as? ScanExecutionState.Error
+
+    val livePreviewHosts = scanningState?.discoveredHosts?.takeIf { it.isNotEmpty() } ?: cachedHosts
+    val devices = remember(report?.connectedDevices, livePreviewHosts) {
+        val reported = report?.connectedDevices.orEmpty()
+        if (reported.isNotEmpty()) {
+            reported
+        } else {
+            livePreviewHosts.map { host ->
+                val vendor = if (host.mac.isNotBlank()) NetworkTelemetryHelper.lookupVendor(host.mac) else "Discovered Host"
+                ConnectedDeviceDetail(
+                    ip = host.ip,
+                    mac = host.mac,
+                    deviceName = host.hostname.ifBlank { host.ip },
+                    vendor = vendor,
+                    deviceType = if (host.osGuess != "Unknown") host.osGuess else "LAN Node",
+                    osGuess = host.osGuess,
+                    reachableVia = host.reachableVia,
+                    firstSeenMillis = 0L,
+                    lastSeenMillis = nowMs,
+                    rttMs = host.rttMs,
+                    estimatedDistanceMeters = 0.0,
+                    distanceSource = if (host.rttMs > 0L) "LAN Peer (${host.rttMs}ms RTT • No RF RSSI)" else "LAN Peer (No RF RSSI)",
+                    connectionEatLevel = if (host.openPorts.isEmpty()) "Passive Host" else "${host.openPorts.size} Open Port(s)",
+                    connectionEatScore = if (host.openPorts.isEmpty()) 0 else (host.openPorts.size * 15).coerceIn(10, 90),
+                    estimatedActivityNote = if (host.rttMs > 0L) {
+                        "Live discovery (${host.reachableVia}, ${host.rttMs} ms)"
+                    } else {
+                        "Live discovery (${host.reachableVia})"
+                    },
+                    openPorts = host.openPorts.map { port ->
+                        PortResult(
+                            port = port,
+                            hostIp = host.ip,
+                            state = PortState.OPEN,
+                            service = "TCP/$port"
+                        )
+                    },
+                    riskScore = host.riskScore,
+                    isRandomizedMac = host.mac.isNotBlank() && DeviceClassifier.isRandomizedMac(host.mac)
+                )
+            }
+        }
+    }
 
     val filteredDevices = remember(devices, searchQuery, filterMode) {
         val base = when (filterMode) {
@@ -271,7 +320,50 @@ fun RouterDevicesScreen(
                 }
             }
 
-            if (report == null) {
+            if (errorState != null) {
+                item {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = RiskCriticalRed.copy(alpha = 0.12f)),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, RiskCriticalRed.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+                            .testTag("router_scan_error_card")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Warning,
+                                    contentDescription = null,
+                                    tint = RiskHighOrange,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = errorState.message,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            OutlinedButton(onClick = onRefreshLan) {
+                                Text("Retry")
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (report == null && devices.isEmpty() && !isScanning) {
                 item {
                     Card(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -316,25 +408,27 @@ fun RouterDevicesScreen(
                 return@LazyColumn
             }
 
-            // Router Hardware & Network Telemetry Hero Card
-            item {
-                RouterDetailsHeroCard(
-                    report = report,
-                    deviceCount = devices.size,
-                    onAuditRouter = {
-                        val gw = report.wifiFingerprint?.gatewayIp?.takeIf { it.isNotBlank() && it != "0.0.0.0" }
-                            ?: report.resolvedTargetIp
-                        onScanTarget(gw, ScanProfile.ROUTER)
-                    }
-                )
+            // Router Hardware & Network Telemetry Hero Card (when full report is ready)
+            if (report != null) {
+                item {
+                    RouterDetailsHeroCard(
+                        report = report,
+                        deviceCount = devices.size,
+                        onAuditRouter = {
+                            val gw = report.wifiFingerprint?.gatewayIp?.takeIf { it.isNotBlank() && it != "0.0.0.0" }
+                                ?: report.resolvedTargetIp
+                            onScanTarget(gw, ScanProfile.ROUTER)
+                        }
+                    )
+                }
             }
 
-            // Interactive LAN Proximity & Bandwidth Mini-Map
-            if (devices.isNotEmpty()) {
+            // Interactive LAN Proximity & Bandwidth Mini-Map (stays visible during scans & partial results)
+            if (devices.isNotEmpty() || isScanning) {
                 item {
                     LanProximityMapCard(
                         devices = devices,
-                        routerSsid = report.wifiFingerprint?.ssid?.ifBlank { "LAN" } ?: "LAN",
+                        routerSsid = report?.wifiFingerprint?.ssid?.ifBlank { "LAN" } ?: "LAN",
                         expanded = showProximityMap,
                         onToggleExpand = { showProximityMap = !showProximityMap },
                         onSelectDevice = { inspectedDevice = it }
@@ -535,7 +629,13 @@ private fun RouterDetailsHeroCard(
                 )
                 MetricPill(
                     label = "Signal / Band",
-                    value = if (wifi?.connected == true) "${wifi.rssiDbm} dBm • ${wifi.bandLabel}" else "Offline/Cell"
+                    value = when {
+                        wifi?.connected != true -> "Offline/Cell"
+                        wifi.rssiDbm < 0 && wifi.bandLabel != "Unknown" -> "${wifi.rssiDbm} dBm • ${wifi.bandLabel}"
+                        wifi.rssiDbm < 0 -> "${wifi.rssiDbm} dBm"
+                        wifi.bandLabel != "Unknown" -> "OS Redacted • ${wifi.bandLabel}"
+                        else -> "Signal Redacted"
+                    }
                 )
                 MetricPill(
                     label = "Link / Nodes",
@@ -548,7 +648,11 @@ private fun RouterDetailsHeroCard(
             }
 
             RouterDetailLine("Router Device ID (BSSID)", routerBssid)
-            RouterDetailLine("Router Security", "${wifi?.securityType ?: "Unknown"} • Ch ${wifi?.channel ?: 0}")
+            val secChannelText = buildString {
+                append(wifi?.securityType ?: "Unknown")
+                if ((wifi?.channel ?: 0) > 0) append(" • Ch ${wifi?.channel}")
+            }
+            RouterDetailLine("Router Security", secChannelText)
             if (!wifi?.subnetMask.isNullOrBlank()) {
                 RouterDetailLine("Local Interface / Subnet", wifi?.subnetMask.orEmpty())
             }
@@ -587,8 +691,12 @@ private fun ConnectedDeviceCard(
     nowMs: Long,
     onClick: () -> Unit
 ) {
-    val durationMs = (nowMs - device.firstSeenMillis).coerceAtLeast(1000L)
-    val durationText = NetworkTelemetryHelper.formatDuration(durationMs)
+    val durationText = if (device.firstSeenMillis > 0L) {
+        val durationMs = (nowMs - device.firstSeenMillis).coerceAtLeast(1000L)
+        NetworkTelemetryHelper.formatDuration(durationMs)
+    } else {
+        "Live discovery"
+    }
     val distMeters = device.estimatedDistanceMeters
     val distFeet = NetworkTelemetryHelper.metersToFeet(distMeters)
     val loadColor = when {
@@ -737,7 +845,7 @@ private fun ConnectedDeviceCard(
                     Icon(Icons.Default.Timer, contentDescription = null, tint = ElectricCyan, modifier = Modifier.size(14.dp))
                     Spacer(Modifier.width(4.dp))
                     Text(
-                        text = "Connected: $durationText",
+                        text = "Seen: $durationText",
                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily)
                     )
                 }
@@ -745,10 +853,11 @@ private fun ConnectedDeviceCard(
                     Icon(Icons.Default.Sensors, contentDescription = null, tint = ElectricCyan, modifier = Modifier.size(14.dp))
                     Spacer(Modifier.width(4.dp))
                     Text(
-                        text = if (device.isThisDevice) {
-                            "0.0 m (0.0 ft) • Local"
-                        } else {
-                            String.format(Locale.US, "~%.1f m (%.1f ft)", distMeters, distFeet)
+                        text = when {
+                            device.isThisDevice -> "0.0 m (0.0 ft) • Local"
+                            distMeters > 0.0 -> String.format(Locale.US, "~%.1f m (%.1f ft)", distMeters, distFeet)
+                            device.rttMs > 0L -> "${device.rttMs} ms RTT"
+                            else -> "Passive ARP"
                         },
                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily)
                     )
@@ -756,6 +865,12 @@ private fun ConnectedDeviceCard(
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                val showLoadBar = device.isThisDevice || device.connectionEatScore > 0
+                val metricPrefix = when {
+                    device.isRouter -> "Role"
+                    device.isThisDevice -> "Traffic Rate"
+                    else -> "Service Exposure"
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -764,27 +879,31 @@ private fun ConnectedDeviceCard(
                         Icon(Icons.Default.Speed, contentDescription = null, tint = loadColor, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(4.dp))
                         Text(
-                            text = "Connection Load: ${device.connectionEatLevel}",
+                            text = "$metricPrefix: ${device.connectionEatLevel}",
                             style = MaterialTheme.typography.labelSmall,
                             color = loadColor,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
-                    Text(
-                        text = "${device.connectionEatScore}%",
-                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
-                        color = loadColor
+                    if (showLoadBar) {
+                        Text(
+                            text = if (device.isThisDevice) "${device.connectionEatScore}%" else "${device.connectionEatScore}/100",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                            color = loadColor
+                        )
+                    }
+                }
+                if (showLoadBar) {
+                    LinearProgressIndicator(
+                        progress = { animatedLoad },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(5.dp)
+                            .clip(RoundedCornerShape(4.dp)),
+                        color = loadColor,
+                        trackColor = MaterialTheme.colorScheme.surfaceVariant
                     )
                 }
-                LinearProgressIndicator(
-                    progress = { animatedLoad },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(5.dp)
-                        .clip(RoundedCornerShape(4.dp)),
-                    color = loadColor,
-                    trackColor = MaterialTheme.colorScheme.surfaceVariant
-                )
                 Text(
                     text = device.estimatedActivityNote,
                     style = MaterialTheme.typography.labelSmall,
@@ -845,18 +964,33 @@ private fun ConnectedDeviceInspectorSheet(
                 }
                 RouterDetailLine("Hardware Vendor", device.vendor)
                 RouterDetailLine("OS / Firmware", device.osGuess)
-                RouterDetailLine("Discovery Method", "${device.reachableVia} (${device.rttMs} ms RTT)")
-                RouterDetailLine("First Seen", sdf.format(Date(device.firstSeenMillis)))
-                RouterDetailLine("Connected Duration", duration)
                 RouterDetailLine(
-                    "Estimated Range",
-                    if (device.isThisDevice) {
-                        "0.0 m / 0.0 ft (This Device)"
-                    } else {
-                        String.format(Locale.US, "~%.2f m (%.2f ft) via %s", distMeters, distFeet, device.distanceSource)
+                    "Discovery Method",
+                    if (device.rttMs > 0L) "${device.reachableVia} (${device.rttMs} ms RTT)" else device.reachableVia
+                )
+                RouterDetailLine(
+                    "First Seen",
+                    if (device.firstSeenMillis > 0L) sdf.format(Date(device.firstSeenMillis)) else "Live scan session"
+                )
+                RouterDetailLine(
+                    "Observed Duration",
+                    if (device.firstSeenMillis > 0L) duration else "Scanning now..."
+                )
+                RouterDetailLine(
+                    "RF Range Estimate",
+                    when {
+                        device.isThisDevice -> "0.0 m / 0.0 ft (This Device)"
+                        distMeters > 0.0 -> String.format(Locale.US, "~%.2f m (%.2f ft) via %s", distMeters, distFeet, device.distanceSource)
+                        else -> device.distanceSource.ifBlank { "No RF RSSI (LAN peer)" }
                     }
                 )
-                RouterDetailLine("Connection Consumption", "${device.connectionEatLevel} (${device.connectionEatScore}%)")
+                val profileValue = when {
+                    device.isRouter -> device.connectionEatLevel
+                    device.isThisDevice -> "${device.connectionEatLevel} (${device.connectionEatScore}%)"
+                    device.connectionEatScore > 0 -> "${device.connectionEatLevel} (${device.connectionEatScore}/100)"
+                    else -> device.connectionEatLevel
+                }
+                RouterDetailLine("Activity / Services", profileValue)
                 RouterDetailLine("Traffic Profile", device.estimatedActivityNote)
             }
         }
@@ -1090,7 +1224,11 @@ private fun LanProximityMapCard(
                                 val count = peers.size.coerceAtLeast(1)
                                 peers.forEachIndexed { idx, dev ->
                                     val angle = (2.0 * PI * idx / count) - (PI / 2.0)
-                                    val frac = ((dev.estimatedDistanceMeters.coerceIn(1.5, 28.0) / 28.0) * 0.68 + 0.28).toFloat()
+                                    val frac = if (dev.estimatedDistanceMeters > 0.0) {
+                                        ((dev.estimatedDistanceMeters.coerceIn(1.5, 28.0) / 28.0) * 0.68 + 0.28).toFloat()
+                                    } else {
+                                        if (idx % 2 == 0) 0.58f else 0.82f
+                                    }
                                     val nx = cx + (cos(angle) * maxR * frac).toFloat()
                                     val ny = cy + (sin(angle) * maxR * frac).toFloat()
                                     if (hypot(tapOffset.x - nx, tapOffset.y - ny) <= 28.dp.toPx()) {
@@ -1114,7 +1252,7 @@ private fun LanProximityMapCard(
                         center = center
                     )
 
-                    listOf(0.35f to "3m", 0.68f to "12m", 1.0f to "25m+").forEach { (f, tag) ->
+                    listOf(0.35f to "3m / Near", 0.68f to "12m / LAN", 1.0f to "25m+ / Peer").forEach { (f, tag) ->
                         val r = maxR * f
                         drawCircle(
                             color = ringColor,
@@ -1137,7 +1275,11 @@ private fun LanProximityMapCard(
                     val count = peers.size.coerceAtLeast(1)
                     peers.forEachIndexed { idx, dev ->
                         val angle = (2.0 * PI * idx / count) - (PI / 2.0)
-                        val frac = ((dev.estimatedDistanceMeters.coerceIn(1.5, 28.0) / 28.0) * 0.68 + 0.28).toFloat()
+                        val frac = if (dev.estimatedDistanceMeters > 0.0) {
+                            ((dev.estimatedDistanceMeters.coerceIn(1.5, 28.0) / 28.0) * 0.68 + 0.28).toFloat()
+                        } else {
+                            if (idx % 2 == 0) 0.58f else 0.82f
+                        }
                         val nx = center.x + (cos(angle) * maxR * frac).toFloat()
                         val ny = center.y + (sin(angle) * maxR * frac).toFloat()
                         val nPos = Offset(nx, ny)

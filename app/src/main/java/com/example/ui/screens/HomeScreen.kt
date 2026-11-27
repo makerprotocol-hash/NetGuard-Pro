@@ -128,6 +128,11 @@ fun HomeScreen(
     ) {
         permissionStatus = PermissionHelper.checkStatus(context)
     }
+    val bgLocLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) {
+        permissionStatus = PermissionHelper.checkStatus(context)
+    }
 
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
@@ -230,8 +235,8 @@ fun HomeScreen(
                 }
             }
 
-            // Runtime Hardware Permission & GPS Readiness Card
-            AnimatedVisibility(visible = !permissionStatus.readyForFullScan) {
+            // Runtime Hardware Permission, Background & GPS Readiness Card
+            AnimatedVisibility(visible = !permissionStatus.readyForUnrestrictedBackground) {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     modifier = Modifier
@@ -247,12 +252,16 @@ fun HomeScreen(
                             Spacer(Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Unlock Full Scanner Potential",
+                                    text = if (!permissionStatus.readyForFullScan) {
+                                        "Unlock Full Scanner Potential"
+                                    } else {
+                                        "Boost Background Scan Reliability"
+                                    },
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
-                                    text = "Needed for Wi-Fi SSID/BSSID inspection, BLE recon, LAN mDNS & alerts:",
+                                    text = "Needed for Wi-Fi SSID/BSSID inspection, BLE recon, LAN mDNS & uninterrupted background scans:",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -260,9 +269,16 @@ fun HomeScreen(
                         }
                         permissionStatus.missingLabels.forEach { item ->
                             Text(
-                                text = "• $item",
+                                text = "• Required: $item",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = RiskHighOrange
+                            )
+                        }
+                        permissionStatus.backgroundMissingLabels.forEach { item ->
+                            Text(
+                                text = "• Recommended: $item",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ElectricCyan
                             )
                         }
                         Row(
@@ -278,11 +294,22 @@ fun HomeScreen(
                                 ) {
                                     Text("Grant Permissions")
                                 }
+                            }
+                            val bgPerm = PermissionHelper.backgroundLocationPermissionOrNull()
+                            if (permissionStatus.locationGranted && !permissionStatus.backgroundLocationGranted && bgPerm != null) {
                                 OutlinedButton(
-                                    onClick = { PermissionHelper.openAppSettings(context) },
-                                    modifier = Modifier.testTag("open_app_settings_button")
+                                    onClick = { bgLocLauncher.launch(bgPerm) },
+                                    modifier = Modifier.testTag("grant_background_location_button")
                                 ) {
-                                    Text("App Settings")
+                                    Text("Allow Background Location")
+                                }
+                            }
+                            if (!permissionStatus.batteryOptimizationIgnored) {
+                                OutlinedButton(
+                                    onClick = { PermissionHelper.requestIgnoreBatteryOptimizations(context) },
+                                    modifier = Modifier.testTag("unrestricted_battery_button")
+                                ) {
+                                    Text("Unrestricted Battery")
                                 }
                             }
                             if (!permissionStatus.locationServicesEnabled) {
@@ -291,6 +318,14 @@ fun HomeScreen(
                                     modifier = Modifier.testTag("enable_location_gps_button")
                                 ) {
                                     Text("Turn On GPS")
+                                }
+                            }
+                            if (!permissionStatus.allPermissionsGranted) {
+                                OutlinedButton(
+                                    onClick = { PermissionHelper.openAppSettings(context) },
+                                    modifier = Modifier.testTag("open_app_settings_button")
+                                ) {
+                                    Text("App Settings")
                                 }
                             }
                         }
@@ -438,7 +473,7 @@ fun HomeScreen(
                     IconButton(
                         onClick = {
                             coroutineScope.launch {
-                                NetworkToolsRunner.detectActiveLanSubnet()?.let { subnet ->
+                                NetworkToolsRunner.detectActiveLanSubnet(context)?.let { subnet ->
                                     targetInput = subnet
                                 }
                             }
@@ -468,7 +503,7 @@ fun HomeScreen(
                     selected = false,
                     onClick = {
                         coroutineScope.launch {
-                            NetworkToolsRunner.detectActiveLanSubnet()?.let { targetInput = it }
+                            NetworkToolsRunner.detectActiveLanSubnet(context)?.let { targetInput = it }
                         }
                     },
                     label = { Text("Detect My LAN", style = MaterialTheme.typography.labelSmall) }
@@ -571,7 +606,7 @@ fun HomeScreen(
                 OutlinedButton(
                     onClick = {
                         coroutineScope.launch {
-                            val subnet = NetworkToolsRunner.detectActiveLanSubnet() ?: "192.168.1.0/24"
+                            val subnet = NetworkToolsRunner.detectActiveLanSubnet(context) ?: "192.168.1.0/24"
                             targetInput = subnet
                             onStartScan(subnet, ScanProfile.QUICK)
                         }

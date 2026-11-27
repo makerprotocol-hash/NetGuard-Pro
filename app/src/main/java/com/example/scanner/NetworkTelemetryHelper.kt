@@ -135,8 +135,11 @@ object NetworkTelemetryHelper {
         isRouter: Boolean
     ): Pair<Double, String> {
         if (isRouter) {
-            val d = if (baseRouterMeters > 0.0) baseRouterMeters else 3.5
-            return d to "Wi-Fi AP RSSI"
+            return if (baseRouterMeters > 0.0) {
+                baseRouterMeters to "Wi-Fi AP RSSI"
+            } else {
+                0.0 to "Unmeasured (No Wi-Fi RSSI)"
+            }
         }
         if (isThisDevice) {
             return 0.0 to "This Android Device"
@@ -144,14 +147,12 @@ object NetworkTelemetryHelper {
         if (bleRssi != null && bleRssi < 0) {
             return estimateDistanceMetersFromRssi(bleRssi, 2402) to "BLE Beacon RSSI"
         }
-        val apBase = if (baseRouterMeters > 0.0) baseRouterMeters else 4.0
-        val hopOffset = when {
-            rttMs <= 2L -> 1.2
-            rttMs <= 8L -> 3.0
-            rttMs <= 25L -> 6.5
-            else -> 12.0
+        val label = if (rttMs > 0L) {
+            "LAN Peer (${rttMs}ms RTT • No RF RSSI)"
+        } else {
+            "LAN Peer (No RF RSSI)"
         }
-        return (apBase + hopOffset).coerceIn(0.8, 85.0) to "AP Range + ${rttMs.coerceAtLeast(1)}ms RTT"
+        return 0.0 to label
     }
 
     fun metersToFeet(meters: Double): Double = meters * 3.28084
@@ -166,10 +167,11 @@ object NetworkTelemetryHelper {
         localTotalBytesPerSec: Long = 0L
     ): Triple<String, Int, String> {
         if (isRouter) {
+            val rttHint = if (rttMs > 0L) " • ${rttMs}ms gateway RTT" else ""
             return Triple(
-                "Gateway Hub (100% LAN Traffic)",
-                100,
-                "Routes all upstream & downstream subnet connections"
+                "Gateway Hub",
+                0,
+                "Routes upstream & downstream subnet traffic$rttHint"
             )
         }
         if (isThisDevice) {
@@ -178,22 +180,33 @@ object NetworkTelemetryHelper {
                 kbps > 2000 -> 88
                 kbps > 400 -> 62
                 kbps > 40 -> 34
-                else -> 16
+                kbps > 0 -> 16
+                else -> 0
             }
             val tier = when {
                 score >= 75 -> "Heavy ($kbps KB/s)"
                 score >= 45 -> "Moderate ($kbps KB/s)"
-                else -> "Light ($kbps KB/s)"
+                kbps > 0 -> "Light ($kbps KB/s)"
+                else -> "Idle (0 KB/s)"
             }
             return Triple(tier, score, "Live Android interface telemetry via TrafficStats")
         }
 
         val portNums = openPorts.filter { it.state == PortState.OPEN }.map { it.port }.toSet()
-        var score = 15
+        if (portNums.isEmpty() && !hasUpnp && mdnsTypes.isEmpty()) {
+            val note = if (rttMs > 0L) {
+                "No open services probed (${rttMs}ms RTT)"
+            } else {
+                "ARP / Neighbor entry only"
+            }
+            return Triple("Passive Host", 0, note)
+        }
+
+        var score = 0
         val reasons = mutableListOf<String>()
 
         if (554 in portNums || 8008 in portNums || 8009 in portNums || 7000 in portNums || 32400 in portNums) {
-            score += 48
+            score += 45
             reasons += "Media / Video streaming ports"
         }
         if (445 in portNums || 139 in portNums || 2049 in portNums || 548 in portNums) {
@@ -201,28 +214,33 @@ object NetworkTelemetryHelper {
             reasons += "SMB / NAS file sharing"
         }
         if (80 in portNums || 443 in portNums || 8080 in portNums || 8443 in portNums) {
-            score += 18
-            reasons += "Web / API HTTP traffic"
+            score += 20
+            reasons += "Web / API HTTP ports"
         }
         if (22 in portNums || 3389 in portNums || 5900 in portNums) {
-            score += 20
-            reasons += "Remote desktop / SSH session"
+            score += 25
+            reasons += "Remote desktop / SSH ports"
         }
         if (hasUpnp || mdnsTypes.any { "cast" in it || "airplay" in it }) {
             score += 15
-            reasons += "Active media cast / UPnP announce"
+            reasons += "Media cast / UPnP announce"
         }
-        if (rttMs in 1..4) score += 8
 
-        val finalScore = score.coerceIn(8, 96)
+        val finalScore = score.coerceIn(10, 100)
         val tier = when {
-            finalScore >= 70 -> "Heavy (Media / File Transfer)"
-            finalScore >= 42 -> "Moderate (Active Web / Session)"
-            finalScore >= 22 -> "Light (Control / Keepalive)"
-            else -> "Idle / Minimal"
+            554 in portNums || 8008 in portNums || 8009 in portNums || 7000 in portNums || 32400 in portNums ->
+                "Exposed Media Ports"
+            445 in portNums || 139 in portNums || 2049 in portNums || 548 in portNums ->
+                "Exposed File Share"
+            22 in portNums || 3389 in portNums || 5900 in portNums ->
+                "Remote Admin Ports"
+            80 in portNums || 443 in portNums || 8080 in portNums || 8443 in portNums ->
+                "Active Web Ports"
+            else -> "Service Discovered"
         }
-        val note = reasons.ifEmpty { listOf("Keepalive / ARP & ICMP active (${rttMs}ms RTT)") }
-            .joinToString(" • ")
+        val rttSuffix = if (rttMs > 0L) " (${rttMs}ms RTT)" else ""
+        val note = reasons.ifEmpty { listOf("${portNums.size} open port(s) / discovery banner") }
+            .joinToString(" • ") + rttSuffix
         return Triple(tier, finalScore, note)
     }
 

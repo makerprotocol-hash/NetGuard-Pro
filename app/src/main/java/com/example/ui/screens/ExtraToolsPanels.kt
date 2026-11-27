@@ -270,6 +270,7 @@ fun SubnetCalculatorToolPanel(
     onScanSubnet: (String, ScanProfile) -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var cidrInput by remember {
         mutableStateOf(
             if ("/" in defaultTarget) defaultTarget else "${defaultTarget.ifBlank { "192.168.1.0" }}/24"
@@ -309,7 +310,7 @@ fun SubnetCalculatorToolPanel(
                     selected = false,
                     onClick = {
                         scope.launch {
-                            NetworkToolsRunner.detectActiveLanSubnet()?.let { cidrInput = it }
+                            NetworkToolsRunner.detectActiveLanSubnet(context)?.let { cidrInput = it }
                         }
                     },
                     label = { Text("My Active LAN") }

@@ -14,6 +14,9 @@ interface ScanDao {
     @Query("SELECT * FROM scan_results WHERE id = :id LIMIT 1")
     suspend fun getScanById(id: String): LocalScanEntity?
 
+    @Query("SELECT * FROM scan_results WHERE userId = :userId ORDER BY timestampMillis DESC LIMIT 1")
+    suspend fun getLatestScanForUser(userId: String): LocalScanEntity?
+
     @Query("SELECT * FROM scan_results ORDER BY timestampMillis DESC LIMIT 1")
     suspend fun getLatestScan(): LocalScanEntity?
 

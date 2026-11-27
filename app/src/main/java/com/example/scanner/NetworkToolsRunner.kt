@@ -1,5 +1,8 @@
 package com.example.scanner
 
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import com.example.security.RootAccessManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -138,28 +141,70 @@ object NetworkToolsRunner {
         .followSslRedirects(false)
         .build()
 
-    suspend fun detectActiveLanSubnet(): String? = withContext(Dispatchers.IO) {
+    suspend fun detectActiveLanSubnet(context: Context? = null): String? = withContext(Dispatchers.IO) {
         runCatching {
+            if (context != null) {
+                val cm = context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                if (cm != null) {
+                    @Suppress("DEPRECATION")
+                    val candidateNetworks = buildList {
+                        cm.activeNetwork?.let { add(it) }
+                        cm.allNetworks.forEach { if (it !in this) add(it) }
+                    }
+                    for (network in candidateNetworks) {
+                        val caps = cm.getNetworkCapabilities(network) ?: continue
+                        val isLanTransport = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+                        if (!isLanTransport) continue
+                        val lp = cm.getLinkProperties(network) ?: continue
+                        for (linkAddr in lp.linkAddresses) {
+                            val addr = linkAddr.address
+                            if (addr is Inet4Address && !addr.isLoopbackAddress && addr.isSiteLocalAddress) {
+                                return@withContext formatSubnetCidr(addr, linkAddr.prefixLength)
+                            }
+                        }
+                    }
+                }
+            }
+
+            val excludedPrefixes = listOf("tun", "ppp", "rmnet", "ccmni", "v4-rmnet", "dummy", "sit", "lo")
             val interfaces = NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
+                .filter { iface ->
+                    val name = iface.name.orEmpty().lowercase()
+                    iface.isUp && !iface.isLoopback && !iface.isVirtual &&
+                        excludedPrefixes.none { name.startsWith(it) }
+                }
+                .sortedBy { iface ->
+                    val name = iface.name.orEmpty().lowercase()
+                    when {
+                        name.startsWith("wlan") || name.startsWith("wifi") -> 0
+                        name.startsWith("eth") || name.startsWith("en") -> 1
+                        else -> 2
+                    }
+                }
+
             for (iface in interfaces) {
-                if (!iface.isUp || iface.isLoopback || iface.isVirtual) continue
                 for (ifAddr in iface.interfaceAddresses) {
                     val addr = ifAddr.address
                     if (addr is Inet4Address && !addr.isLoopbackAddress && addr.isSiteLocalAddress) {
-                        val prefix = ifAddr.networkPrefixLength.toInt().coerceIn(24, 30)
-                        val bytes = addr.address
-                        val ipInt = ((bytes[0].toInt() and 0xFF) shl 24) or
-                            ((bytes[1].toInt() and 0xFF) shl 16) or
-                            ((bytes[2].toInt() and 0xFF) shl 8) or
-                            (bytes[3].toInt() and 0xFF)
-                        val mask = -1 shl (32 - prefix)
-                        val net = ipInt and mask
-                        return@withContext "${(net ushr 24) and 0xFF}.${(net ushr 16) and 0xFF}.${(net ushr 8) and 0xFF}.${net and 0xFF}/$prefix"
+                        return@withContext formatSubnetCidr(addr, ifAddr.networkPrefixLength.toInt())
                     }
                 }
             }
             null
         }.getOrNull()
+    }
+
+    private fun formatSubnetCidr(addr: Inet4Address, rawPrefix: Int): String {
+        val prefix = rawPrefix.coerceIn(24, 30)
+        val bytes = addr.address
+        val ipInt = ((bytes[0].toInt() and 0xFF) shl 24) or
+            ((bytes[1].toInt() and 0xFF) shl 16) or
+            ((bytes[2].toInt() and 0xFF) shl 8) or
+            (bytes[3].toInt() and 0xFF)
+        val mask = -1 shl (32 - prefix)
+        val net = ipInt and mask
+        return "${(net ushr 24) and 0xFF}.${(net ushr 16) and 0xFF}.${(net ushr 8) and 0xFF}.${net and 0xFF}/$prefix"
     }
 
     suspend fun pingOnce(
@@ -173,13 +218,17 @@ object NetworkToolsRunner {
 
         val sysStartNs = System.nanoTime()
         val sysOut = runCatching {
-            val proc = ProcessBuilder("/system/bin/ping", "-c", "1", "-W", "2", resolved)
-                .redirectErrorStream(true)
-                .start()
-            val out = proc.inputStream.bufferedReader().readText()
-            proc.waitFor(2000, TimeUnit.MILLISECONDS)
-            proc.destroy()
-            out
+            var proc: Process? = null
+            try {
+                proc = ProcessBuilder("/system/bin/ping", "-c", "1", "-W", "2", resolved)
+                    .redirectErrorStream(true)
+                    .start()
+                val out = proc.inputStream.bufferedReader().use { it.readText() }
+                proc.waitFor(2000, TimeUnit.MILLISECONDS)
+                out
+            } finally {
+                runCatching { proc?.destroyForcibly() }
+            }
         }.getOrDefault("")
         if (sysOut.contains("1 received", ignoreCase = true) || sysOut.contains("bytes from", ignoreCase = true)) {
             val rtt = Regex("""time=([0-9.]+)\s*ms""").find(sysOut)?.groupValues?.getOrNull(1)?.toDoubleOrNull()?.toLong()
@@ -434,13 +483,17 @@ object NetworkToolsRunner {
                 RootAccessManager.runAsRoot("ping -c 1 -W 1 -t $ttl $targetIp", timeoutMs = 2200L).orEmpty()
             } else {
                 runCatching {
-                    val proc = ProcessBuilder("/system/bin/ping", "-c", "1", "-W", "1", "-t", "$ttl", targetIp)
-                        .redirectErrorStream(true)
-                        .start()
-                    val text = proc.inputStream.bufferedReader().readText()
-                    proc.waitFor(2200, TimeUnit.MILLISECONDS)
-                    proc.destroy()
-                    text
+                    var proc: Process? = null
+                    try {
+                        proc = ProcessBuilder("/system/bin/ping", "-c", "1", "-W", "1", "-t", "$ttl", targetIp)
+                            .redirectErrorStream(true)
+                            .start()
+                        val text = proc.inputStream.bufferedReader().use { it.readText() }
+                        proc.waitFor(2200, TimeUnit.MILLISECONDS)
+                        text
+                    } finally {
+                        runCatching { proc?.destroyForcibly() }
+                    }
                 }.getOrDefault("")
             }
             val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNs).coerceAtLeast(1L)

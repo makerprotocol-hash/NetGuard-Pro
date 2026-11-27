@@ -23,6 +23,7 @@ import com.example.model.SslInfo
 import com.example.model.UpnpDeviceInfo
 import com.example.model.WifiFingerprint
 import com.example.security.RootAccessManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -44,6 +45,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocket
@@ -70,17 +72,34 @@ class NetworkScannerEngine(
         OuiLookupRepository(db.ouiDao(), seeder, intelClient)
     }
 
+    private suspend inline fun <T> safeStep(fallback: T, crossinline block: suspend () -> T): T {
+        return try {
+            block()
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            fallback
+        }
+    }
+
     suspend fun scanRouterAndLanSnapshot(
         settings: ScannerSettings,
         onProgress: suspend (ScanProgressUpdate) -> Unit
     ): ScanReport = withContext(Dispatchers.IO) {
         onProgress(ScanProgressUpdate("Detecting router & active LAN subnet...", 0.05f))
-        val detectedSubnet = NetworkToolsRunner.detectActiveLanSubnet()
-        val wifi = localModules.captureWifiFingerprint()
+        val detectedSubnet = safeStep(null) { NetworkToolsRunner.detectActiveLanSubnet(appContext) }
+        val wifi = safeStep(null) { localModules.captureWifiFingerprint() }
+        val gwSubnet = wifi?.gatewayIp?.takeIf { it.isNotBlank() && it != "0.0.0.0" && "." in it }
+            ?.let { gw -> "${gw.substringBeforeLast(".")}.0/24" }
+        val localSubnet = wifi?.localIp?.takeIf { isPrivateIpv4(it) }
+            ?.let { ip -> "${ip.substringBeforeLast(".")}.0/24" }
+        if (detectedSubnet == null && gwSubnet == null && localSubnet == null && wifi?.connected != true) {
+            throw IllegalStateException("No active Wi-Fi or private LAN connection detected. Connect to Wi-Fi to map router & devices.")
+        }
         val targetSubnet = detectedSubnet
-            ?: wifi.gatewayIp.takeIf { it.isNotBlank() && it != "0.0.0.0" }
-                ?.let { gw -> "${gw.substringBeforeLast(".")}.0/24" }
-            ?: settings.lastTarget.ifBlank { "192.168.1.0/24" }
+            ?: gwSubnet
+            ?: localSubnet
+            ?: throw IllegalStateException("Unable to determine local LAN subnet. Check Wi-Fi connection and Location permissions.")
         val routerScanSettings = settings.copy(
             maxSubnetHosts = 254,
             modules = settings.modules.copy(
@@ -110,19 +129,21 @@ class NetworkScannerEngine(
         onProgress: suspend (ScanProgressUpdate) -> Unit
     ): ScanReport = withContext(Dispatchers.IO) {
         val startedAt = System.currentTimeMillis()
-        seeder.ensureCveSeeded()
-        ouiRepository.ensureInitialized()
-        val serviceMap = seeder.getServiceMap()
+        safeStep(Unit) { seeder.ensureCveSeeded() }
+        safeStep(Unit) { ouiRepository.ensureInitialized() }
+        val serviceMap = safeStep(emptyMap<Int, String>()) { seeder.getServiceMap() }
 
         val cleanTarget = rawTarget.trim()
             .removePrefix("https://")
             .removePrefix("http://")
             .substringBefore("/")
-            .ifBlank { settings.lastTarget }
+            .ifBlank { settings.lastTarget.ifBlank { "192.168.1.1" } }
 
         onProgress(ScanProgressUpdate("Resolving target & sweeping LAN subnet...", 0.06f))
         val normalizedRaw = rawTarget.trim().removePrefix("https://").removePrefix("http://")
-        val targetIps = expandTargetHosts(normalizedRaw, settings.modules.hostDiscovery, settings.maxSubnetHosts.coerceIn(64, 254))
+        val targetIps = safeStep(listOf(cleanTarget)) {
+            expandTargetHosts(normalizedRaw, settings.modules.hostDiscovery, settings.maxSubnetHosts.coerceIn(64, 254))
+        }
         val primaryIp = targetIps.firstOrNull() ?: runCatching {
             InetAddress.getByName(cleanTarget).hostAddress ?: cleanTarget
         }.getOrDefault(cleanTarget)
@@ -130,7 +151,7 @@ class NetworkScannerEngine(
         // If user scans a single private/router IP (like 192.168.1.1), also sweep the active /24 LAN
         // so all 5+ connected phones, laptops, TVs, and IoT devices are discovered automatically.
         val sweepIps = if (targetIps.size <= 1 && settings.modules.hostDiscovery && isPrivateIpv4(primaryIp)) {
-            val activeLan = NetworkToolsRunner.detectActiveLanSubnet()
+            val activeLan = safeStep(null) { NetworkToolsRunner.detectActiveLanSubnet(appContext) }
                 ?: "${primaryIp.substringBeforeLast(".")}.0/24"
             val expandedLan = expandTargetHosts(activeLan, true, 254)
             (listOf(primaryIp) + expandedLan).distinct()
@@ -138,18 +159,24 @@ class NetworkScannerEngine(
             targetIps
         }
 
-        val (initialArpMap, initialRootUsed) = readArpCacheBestEffort(settings.useRootMode)
-        val (discoveredHostsRaw, netbiosMap) = discoverLiveHosts(
-            ips = sweepIps,
-            arpMap = initialArpMap,
-            timeoutMs = settings.timeoutMs,
-            useRootMode = settings.useRootMode,
-            onProgress = onProgress
-        )
+        val (initialArpMap, initialRootUsed) = safeStep(emptyMap<String, String>() to false) {
+            readArpCacheBestEffort(settings.useRootMode)
+        }
+        val (discoveredHostsRaw, netbiosMap) = safeStep(emptyList<DiscoveredHost>() to emptyMap<String, String>()) {
+            discoverLiveHosts(
+                ips = sweepIps,
+                arpMap = initialArpMap,
+                timeoutMs = settings.timeoutMs,
+                useRootMode = settings.useRootMode,
+                onProgress = onProgress
+            )
+        }
 
         // Harvest ARP/Neighbor cache AFTER the subnet sweep so phones that ignored ICMP/TCP but replied to L2 ARP are captured!
         runCatching { kotlinx.coroutines.delay(80L) }
-        val (postSweepArpMap, postRootUsed) = readArpCacheBestEffort(settings.useRootMode)
+        val (postSweepArpMap, postRootUsed) = safeStep(emptyMap<String, String>() to false) {
+            readArpCacheBestEffort(settings.useRootMode)
+        }
         val arpMap = (initialArpMap + postSweepArpMap).toMutableMap()
         val rootArpUsed = initialRootUsed || postRootUsed
 
@@ -164,8 +191,8 @@ class NetworkScannerEngine(
                     hostname = netbiosMap[ip] ?: runCatching { InetAddress.getByName(ip).canonicalHostName }.getOrDefault(ip),
                     mac = mac,
                     reachableVia = "ARP Neighbor",
-                    ttl = 64,
-                    rttMs = 4L
+                    ttl = null,
+                    rttMs = 0L
                 )
             }
 
@@ -185,22 +212,24 @@ class NetworkScannerEngine(
         onProgress(ScanProgressUpdate("Scanning ${portsToScan.size} TCP ports on $scanIp...", 0.18f))
 
         val portResults = if (settings.modules.portScanner) {
-            scanTcpPorts(
-                ip = scanIp,
-                ports = portsToScan,
-                timeoutMs = settings.timeoutMs,
-                concurrency = settings.maxConcurrency,
-                retryCount = settings.portRetryCount,
-                serviceMap = serviceMap,
-                grabBanners = settings.modules.bannerGrab,
-                onProgress = onProgress
-            )
+            safeStep(emptyList()) {
+                scanTcpPorts(
+                    ip = scanIp,
+                    ports = portsToScan,
+                    timeoutMs = settings.timeoutMs,
+                    concurrency = settings.maxConcurrency,
+                    retryCount = settings.portRetryCount,
+                    serviceMap = serviceMap,
+                    grabBanners = settings.modules.bannerGrab,
+                    onProgress = onProgress
+                )
+            }
         } else emptyList()
 
         // Enrich open ports with CVE correlations
         val enrichedPorts = if (settings.modules.cveCorrelation) {
             onProgress(ScanProgressUpdate("Correlating open services with CVE database...", 0.56f))
-            correlateCves(portResults)
+            safeStep(portResults) { correlateCves(portResults) }
         } else portResults
 
         val openPortNums = enrichedPorts.filter { it.state == PortState.OPEN }.map { it.port }.toSet()
@@ -209,64 +238,82 @@ class NetworkScannerEngine(
 
         coroutineScope {
             val sslDeferred = async {
-                if (!settings.modules.sslChecker) emptyList()
-                else {
-                    val tlsPorts = listOf(443, 8443, 465, 993, 995).filter { it in openPortNums }
-                    val portsToAudit = if (tlsPorts.isNotEmpty()) tlsPorts
-                    else if (!cleanTarget.matches(Regex("^\\d{1,3}(\\.\\d{1,3}){3}(/\\d+)?$"))) listOf(443) else emptyList()
-                    portsToAudit.map { p -> inspectSslTls(cleanTarget, scanIp, p) }.filterNotNull()
+                safeStep(emptyList<SslInfo>()) {
+                    if (!settings.modules.sslChecker) emptyList()
+                    else {
+                        val tlsPorts = listOf(443, 8443, 465, 993, 995).filter { it in openPortNums }
+                        val portsToAudit = if (tlsPorts.isNotEmpty()) tlsPorts
+                        else if (!cleanTarget.matches(Regex("^\\d{1,3}(\\.\\d{1,3}){3}(/\\d+)?$"))) listOf(443) else emptyList()
+                        portsToAudit.mapNotNull { p -> inspectSslTls(cleanTarget, scanIp, p) }
+                    }
                 }
             }
 
             val headersDeferred = async {
-                if (!settings.modules.httpHeaders) emptyList()
-                else {
-                    val webPorts = listOf(443, 8443, 80, 8080).filter { it in openPortNums }
-                    val auditPorts = if (webPorts.isNotEmpty()) webPorts
-                    else if (!cleanTarget.matches(Regex("^\\d{1,3}(\\.\\d{1,3}){3}(/\\d+)?$"))) listOf(443, 80) else emptyList()
-                    auditPorts.take(2).mapNotNull { p -> inspectHttpHeaders(cleanTarget, scanIp, p, settings.userAgent) }
+                safeStep(emptyList<HttpHeadersAudit>()) {
+                    if (!settings.modules.httpHeaders) emptyList()
+                    else {
+                        val webPorts = listOf(443, 8443, 80, 8080).filter { it in openPortNums }
+                        val auditPorts = if (webPorts.isNotEmpty()) webPorts
+                        else if (!cleanTarget.matches(Regex("^\\d{1,3}(\\.\\d{1,3}){3}(/\\d+)?$"))) listOf(443, 80) else emptyList()
+                        auditPorts.take(2).mapNotNull { p -> inspectHttpHeaders(cleanTarget, scanIp, p, settings.userAgent) }
+                    }
                 }
             }
 
             val dnsDeferred = async {
-                if (!settings.modules.dnsResolver) null
-                else intelClient.resolveDnsOverHttps(cleanTarget.substringBefore("/"))
+                safeStep(null) {
+                    if (!settings.modules.dnsResolver) null
+                    else intelClient.resolveDnsOverHttps(cleanTarget.substringBefore("/"))
+                }
             }
 
             val wifiDeferred = async {
-                if (!settings.modules.wifiFingerprint) null
-                else localModules.captureWifiFingerprint()
+                safeStep(null) {
+                    if (!settings.modules.wifiFingerprint) null
+                    else localModules.captureWifiFingerprint()
+                }
             }
 
             val bleDeferred = async {
-                if (!settings.modules.bluetoothScan) emptyList()
-                else localModules.scanBluetoothLe(durationMs = 4_500L)
+                safeStep(emptyList<BluetoothDeviceInfo>()) {
+                    if (!settings.modules.bluetoothScan) emptyList()
+                    else localModules.scanBluetoothLe(durationMs = 4_000L)
+                }
             }
 
             val upnpDeferred = async {
-                if (!settings.modules.upnpDiscovery) emptyList()
-                else localModules.discoverUpnpSsdp(timeoutMs = 2_000)
+                safeStep(emptyList<UpnpDeviceInfo>()) {
+                    if (!settings.modules.upnpDiscovery) emptyList()
+                    else localModules.discoverUpnpSsdp(timeoutMs = 2_000)
+                }
             }
 
             val mdnsDeferred = async {
-                if (!settings.modules.mdnsDiscovery) emptyList()
-                else localModules.discoverMdnsServices(timeoutMs = 2_500L)
+                safeStep(emptyList<MdnsServiceInfo>()) {
+                    if (!settings.modules.mdnsDiscovery) emptyList()
+                    else localModules.discoverMdnsServices(timeoutMs = 2_500L)
+                }
             }
 
             val smbDeferred = async {
-                if (settings.modules.smbCheck && 445 in openPortNums) {
-                    detectSmbV1(scanIp, settings.timeoutMs)
-                } else false
+                safeStep(false) {
+                    if (settings.modules.smbCheck && 445 in openPortNums) {
+                        detectSmbV1(scanIp, settings.timeoutMs)
+                    } else false
+                }
             }
 
             val extDeferred = async {
-                if (!settings.modules.externalIntel || (settings.shodanApiKey.isBlank() && settings.censysApiKey.isBlank())) {
-                    emptyList()
-                } else {
-                    listOf(
-                        async { intelClient.queryShodan(scanIp, settings.shodanApiKey) },
-                        async { intelClient.queryCensys(scanIp, settings.censysApiKey) }
-                    ).awaitAll()
+                safeStep(emptyList()) {
+                    if (!settings.modules.externalIntel || (settings.shodanApiKey.isBlank() && settings.censysApiKey.isBlank())) {
+                        emptyList()
+                    } else {
+                        listOf(
+                            async { safeStep(null) { intelClient.queryShodan(scanIp, settings.shodanApiKey) } },
+                            async { safeStep(null) { intelClient.queryCensys(scanIp, settings.censysApiKey) } }
+                        ).awaitAll().filterNotNull()
+                    }
                 }
             }
 
@@ -281,7 +328,7 @@ class NetworkScannerEngine(
             val externalIntel = extDeferred.await()
 
             val routerAudit = if (settings.modules.routerAudit) {
-                localModules.auditRouterGateway(wifi?.gatewayIp.orEmpty(), upnpDevices)
+                safeStep(null) { localModules.auditRouterGateway(wifi?.gatewayIp.orEmpty(), upnpDevices) }
             } else null
 
             val osGuess = if (settings.modules.osFingerprint) {
@@ -301,36 +348,40 @@ class NetworkScannerEngine(
             )
 
             val secondaryHostPorts = if (settings.modules.portScanner && hosts.size > 1) {
-                val secondaryTargets = hosts.filter { it.ip != scanIp }.take(32)
-                onProgress(ScanProgressUpdate("Profiling ${secondaryTargets.size} discovered LAN devices...", 0.86f))
-                val topProbePorts = listOf(
-                    21, 22, 23, 25, 53, 80, 139, 443, 445, 548, 554, 631,
-                    1883, 3306, 3389, 5000, 5353, 5555, 5900, 7000, 8008, 8009,
-                    8080, 8443, 9100, 62078
-                )
-                val probeSem = Semaphore(64)
-                secondaryTargets.map { host ->
-                    async {
-                        val openOnHost = topProbePorts.map { p ->
-                            async {
-                                probeSem.withPermit {
-                                    if (isPortQuickOpen(host.ip, p, minOf(settings.timeoutMs, 380))) p else null
-                                }
+                safeStep(emptyMap<String, Triple<List<Int>, String, Int>>()) {
+                    val secondaryTargets = hosts.filter { it.ip != scanIp }.take(28)
+                    onProgress(ScanProgressUpdate("Profiling ${secondaryTargets.size} discovered LAN devices...", 0.86f))
+                    val topProbePorts = listOf(
+                        21, 22, 23, 25, 53, 80, 139, 443, 445, 548, 554, 631,
+                        1883, 3306, 3389, 5000, 5353, 5555, 5900, 7000, 8008, 8009,
+                        8080, 8443, 9100, 62078
+                    )
+                    val probeSem = Semaphore(40)
+                    secondaryTargets.map { host ->
+                        async {
+                            safeStep(host.ip to Triple(emptyList<Int>(), host.osGuess, host.riskScore)) {
+                                val openOnHost = topProbePorts.map { p ->
+                                    async {
+                                        probeSem.withPermit {
+                                            if (isPortQuickOpen(host.ip, p, minOf(settings.timeoutMs, 360))) p else null
+                                        }
+                                    }
+                                }.awaitAll().filterNotNull().sorted()
+                                val hostOs = inferOs(
+                                    host.ttl,
+                                    openOnHost.map { p ->
+                                        PortResult(p, host.ip, PortState.OPEN, serviceMap[p] ?: guessCommonService(p))
+                                    }
+                                )
+                                val hostRisk = (openOnHost.size * 12 +
+                                    (if (445 in openOnHost || 23 in openOnHost) 35 else 0) +
+                                    (if (3389 in openOnHost || 5900 in openOnHost) 20 else 0)
+                                ).coerceIn(5, 95)
+                                host.ip to Triple(openOnHost, hostOs, hostRisk)
                             }
-                        }.awaitAll().filterNotNull().sorted()
-                        val hostOs = inferOs(
-                            host.ttl,
-                            openOnHost.map { p ->
-                                PortResult(p, host.ip, PortState.OPEN, serviceMap[p] ?: guessCommonService(p))
-                            }
-                        )
-                        val hostRisk = (openOnHost.size * 12 +
-                            if (445 in openOnHost || 23 in openOnHost) 35 else 0 +
-                            if (3389 in openOnHost || 5900 in openOnHost) 20 else 0
-                        ).coerceIn(5, 95)
-                        host.ip to Triple(openOnHost, hostOs, hostRisk)
-                    }
-                }.awaitAll().toMap()
+                        }
+                    }.awaitAll().toMap()
+                }
             } else emptyMap()
 
             val initialHosts = hosts.map { h ->
@@ -365,21 +416,23 @@ class NetworkScannerEngine(
             }
 
             val nowMs = System.currentTimeMillis()
-            val connectedDevices = buildConnectedDeviceDetails(
-                nowMs = nowMs,
-                scanIp = scanIp,
-                arpMap = arpMap,
-                netbiosMap = netbiosMap,
-                hosts = initialHosts,
-                primaryPorts = enrichedPorts,
-                secondaryHostOpenPorts = secondaryHostPorts.mapValues { it.value.first },
-                serviceMap = serviceMap,
-                wifi = wifi,
-                routerAudit = routerAudit,
-                upnpDevices = upnpDevices,
-                mdnsServices = mdnsServices,
-                bleDevices = bleDevices
-            )
+            val connectedDevices = safeStep(emptyList<ConnectedDeviceDetail>()) {
+                buildConnectedDeviceDetails(
+                    nowMs = nowMs,
+                    scanIp = scanIp,
+                    arpMap = arpMap,
+                    netbiosMap = netbiosMap,
+                    hosts = initialHosts,
+                    primaryPorts = enrichedPorts,
+                    secondaryHostOpenPorts = secondaryHostPorts.mapValues { it.value.first },
+                    serviceMap = serviceMap,
+                    wifi = wifi,
+                    routerAudit = routerAudit,
+                    upnpDevices = upnpDevices,
+                    mdnsServices = mdnsServices,
+                    bleDevices = bleDevices
+                )
+            }
 
             // Propagate rich Apple/Android model names into discoveredHosts so Topology & Local Network also show exact names
             val deviceByIp = connectedDevices.associateBy { it.ip }
@@ -470,101 +523,121 @@ class NetworkScannerEngine(
             val ip = ips.firstOrNull() ?: return@coroutineScope (emptyList<DiscoveredHost>() to emptyMap())
             val start = System.currentTimeMillis()
             val (rootReachable, rootTtl) = if (useRootMode) RootAccessManager.pingHostAsRoot(ip) else (false to null)
-            val sysPing = if (!rootReachable) systemPingOnce(ip, 1) else false
-            val reachable = rootReachable || sysPing || runCatching { InetAddress.getByName(ip).isReachable(timeoutMs) }.getOrDefault(false)
+            val sysTelemetry = if (!rootReachable) systemPingWithTelemetry(ip, 1) else null
+            val icmpOk = rootReachable || sysTelemetry?.reachable == true ||
+                runCatching { InetAddress.getByName(ip).isReachable(timeoutMs) }.getOrDefault(false)
             val nbName = DeviceClassifier.queryNetbiosName(ip, 220)?.also { netbiosResults[ip] = it }
-            val rtt = System.currentTimeMillis() - start
+            val rtt = sysTelemetry?.rttMs ?: (System.currentTimeMillis() - start).coerceAtLeast(1L)
             val host = DiscoveredHost(
                 ip = ip,
                 hostname = nbName ?: runCatching { InetAddress.getByName(ip).canonicalHostName }.getOrDefault(ip),
                 mac = arpMap[ip].orEmpty(),
-                reachableVia = if (rootReachable) "Root ICMP" else if (reachable) "ICMP/Echo" else "Target",
-                ttl = rootTtl ?: if (reachable) 64 else null,
-                rttMs = rtt
+                reachableVia = if (rootReachable) "Root ICMP" else if (icmpOk) "ICMP/Echo" else "Target",
+                ttl = rootTtl ?: sysTelemetry?.ttl,
+                rttMs = if (icmpOk) rtt else 0L
             )
             onProgress(ScanProgressUpdate("Target resolved: $ip", 0.14f, discoveredHost = host))
             return@coroutineScope (listOf(host) to netbiosResults.toMap())
         }
 
-        val sem = Semaphore(64)
+        val sem = Semaphore(24)
+        val tcpProbeSem = Semaphore(48)
         // Includes iOS Lockdownd (62078), Android ADB (5555), AirPlay (7000), Cast (8008/8009), mDNS (5353), Printer (9100)
         val probePorts = listOf(80, 443, 62078, 5555, 445, 7000, 8008, 8080, 22, 9100)
-        val probeTimeout = timeoutMs.coerceIn(180, 300)
-        var scannedCount = 0
+        val probeTimeout = timeoutMs.coerceIn(160, 280)
+        val scannedCount = AtomicInteger(0)
         val totalCount = ips.size.coerceAtLeast(1)
 
         val liveHosts = ips.map { ip ->
             async {
                 sem.withPermit {
-                    val start = System.currentTimeMillis()
-                    // 1) Fast NetBIOS UDP probe (simultaneously warms kernel ARP cache & resolves Windows/Mac/NAS name)
-                    val nbDeferred = async { DeviceClassifier.queryNetbiosName(ip, 180) }
-                    // 2) System ICMP ping / root ICMP
-                    val pingDeferred = async {
-                        if (useRootMode) {
-                            RootAccessManager.pingHostAsRoot(ip)
-                        } else {
-                            val ok = systemPingOnce(ip, 1) ||
-                                runCatching { InetAddress.getByName(ip).isReachable(200) }.getOrDefault(false)
-                            ok to null
+                    safeStep<DiscoveredHost?>(null) {
+                        val start = System.currentTimeMillis()
+                        // 1) Fast NetBIOS UDP probe (simultaneously warms kernel ARP cache & resolves Windows/Mac/NAS name)
+                        val nbDeferred = async { DeviceClassifier.queryNetbiosName(ip, 180) }
+                        // 2) System ICMP ping / root ICMP
+                        val pingDeferred = async {
+                            if (useRootMode) {
+                                val (ok, ttl) = RootAccessManager.pingHostAsRoot(ip)
+                                PingTelemetry(ok, ttl, null)
+                            } else {
+                                val sys = systemPingWithTelemetry(ip, 1)
+                                if (sys.reachable) {
+                                    sys
+                                } else {
+                                    val fallbackOk = runCatching { InetAddress.getByName(ip).isReachable(200) }.getOrDefault(false)
+                                    PingTelemetry(fallbackOk, null, null)
+                                }
+                            }
                         }
-                    }
 
-                    val nbName = nbDeferred.await()
-                    if (!nbName.isNullOrBlank()) netbiosResults[ip] = nbName
-                    val (icmpOk, rootTtl) = pingDeferred.await()
+                        val nbName = nbDeferred.await()
+                        if (!nbName.isNullOrBlank()) netbiosResults[ip] = nbName
+                        val pingRes = pingDeferred.await()
+                        val icmpOk = pingRes.reachable
 
-                    // 3) Parallel TCP probe: BOTH open port AND TCP RST (ConnectException) prove host is alive!
-                    var tcpOpenPort: Int? = null
-                    var tcpRstPort: Int? = null
-                    if (!icmpOk && nbName == null) {
-                        val probes = coroutineScope {
-                            probePorts.map { port ->
-                                async { port to probeTcpReachability(ip, port, probeTimeout) }
-                            }.awaitAll()
+                        // 3) Bounded TCP probe: BOTH open port AND TCP RST (ConnectException) prove host is alive without exhausting FDs!
+                        var tcpOpenPort: Int? = null
+                        var tcpRstPort: Int? = null
+                        if (!icmpOk && nbName == null) {
+                            val probes = coroutineScope {
+                                probePorts.map { port ->
+                                    async {
+                                        tcpProbeSem.withPermit {
+                                            port to probeTcpReachability(ip, port, probeTimeout)
+                                        }
+                                    }
+                                }.awaitAll()
+                            }
+                            tcpOpenPort = probes.firstOrNull { it.second == 1 }?.first
+                            tcpRstPort = probes.firstOrNull { it.second == 2 }?.first
                         }
-                        tcpOpenPort = probes.firstOrNull { it.second == 1 }?.first
-                        tcpRstPort = probes.firstOrNull { it.second == 2 }?.first
-                    }
 
-                    val hasArp = !arpMap[ip].isNullOrBlank()
-                    scannedCount++
-                    val alive = icmpOk || nbName != null || tcpOpenPort != null || tcpRstPort != null || hasArp
-                    if (alive) {
-                        val via = when {
-                            useRootMode && icmpOk -> "Root ICMP"
-                            icmpOk -> "ICMP"
-                            nbName != null -> "NetBIOS/UDP"
-                            tcpOpenPort != null -> "TCP/$tcpOpenPort"
-                            tcpRstPort != null -> "TCP RST/$tcpRstPort"
-                            else -> "ARP"
-                        }
-                        val hostObj = DiscoveredHost(
-                            ip = ip,
-                            hostname = nbName ?: runCatching { InetAddress.getByName(ip).canonicalHostName }.getOrDefault(ip),
-                            mac = arpMap[ip].orEmpty(),
-                            reachableVia = via,
-                            ttl = rootTtl ?: if (icmpOk) 64 else null,
-                            rttMs = (System.currentTimeMillis() - start).coerceAtLeast(1L)
-                        )
-                        onProgress(
-                            ScanProgressUpdate(
-                                phaseLabel = "LAN sweep ($scannedCount/$totalCount): found $ip",
-                                progress = 0.06f + (scannedCount.toFloat() / totalCount) * 0.10f,
-                                discoveredHost = hostObj
+                        val hasArp = !arpMap[ip].isNullOrBlank()
+                        val done = scannedCount.incrementAndGet()
+                        val alive = icmpOk || nbName != null || tcpOpenPort != null || tcpRstPort != null || hasArp
+                        if (alive) {
+                            val via = when {
+                                useRootMode && icmpOk -> "Root ICMP"
+                                icmpOk -> "ICMP"
+                                nbName != null -> "NetBIOS/UDP"
+                                tcpOpenPort != null -> "TCP/$tcpOpenPort"
+                                tcpRstPort != null -> "TCP RST/$tcpRstPort"
+                                else -> "ARP"
+                            }
+                            val measuredRtt = when {
+                                pingRes.rttMs != null -> pingRes.rttMs
+                                icmpOk || nbName != null || tcpOpenPort != null || tcpRstPort != null ->
+                                    (System.currentTimeMillis() - start).coerceAtLeast(1L)
+                                else -> 0L
+                            }
+                            val hostObj = DiscoveredHost(
+                                ip = ip,
+                                hostname = nbName ?: runCatching { InetAddress.getByName(ip).canonicalHostName }.getOrDefault(ip),
+                                mac = arpMap[ip].orEmpty(),
+                                reachableVia = via,
+                                ttl = pingRes.ttl,
+                                rttMs = measuredRtt
                             )
-                        )
-                        hostObj
-                    } else {
-                        if (scannedCount % 40 == 0) {
                             onProgress(
                                 ScanProgressUpdate(
-                                    phaseLabel = "Sweeping subnet ($scannedCount/$totalCount)...",
-                                    progress = 0.06f + (scannedCount.toFloat() / totalCount) * 0.10f
+                                    phaseLabel = "LAN sweep ($done/$totalCount): found $ip",
+                                    progress = 0.06f + (done.toFloat() / totalCount) * 0.10f,
+                                    discoveredHost = hostObj
                                 )
                             )
+                            hostObj
+                        } else {
+                            if (done % 40 == 0) {
+                                onProgress(
+                                    ScanProgressUpdate(
+                                        phaseLabel = "Sweeping subnet ($done/$totalCount)...",
+                                        progress = 0.06f + (done.toFloat() / totalCount) * 0.10f
+                                    )
+                                )
+                            }
+                            null
                         }
-                        null
                     }
                 }
             }
@@ -590,15 +663,32 @@ class NetworkScannerEngine(
         }
     }
 
-    private fun systemPingOnce(ip: String, timeoutSec: Int = 1): Boolean = runCatching {
-        val proc = ProcessBuilder("/system/bin/ping", "-c", "1", "-W", timeoutSec.toString(), ip)
-            .redirectErrorStream(true)
-            .start()
-        val ok = proc.waitFor(timeoutSec * 1000L + 350L, TimeUnit.MILLISECONDS)
-        val exit = if (ok) proc.exitValue() else -1
-        proc.destroy()
-        exit == 0
-    }.getOrDefault(false)
+    private data class PingTelemetry(
+        val reachable: Boolean,
+        val ttl: Int?,
+        val rttMs: Long?
+    )
+
+    private fun systemPingWithTelemetry(ip: String, timeoutSec: Int = 1): PingTelemetry = runCatching {
+        var proc: Process? = null
+        try {
+            proc = ProcessBuilder("/system/bin/ping", "-c", "1", "-W", timeoutSec.toString(), ip)
+                .redirectErrorStream(true)
+                .start()
+            val out = proc.inputStream.bufferedReader().use { it.readText() }
+            val finished = proc.waitFor(timeoutSec * 1000L + 350L, TimeUnit.MILLISECONDS)
+            val reachable = (finished && proc.exitValue() == 0) ||
+                out.contains("1 received", ignoreCase = true) ||
+                out.contains("bytes from", ignoreCase = true)
+            val parsedTtl = Regex("""ttl=(\d+)""", RegexOption.IGNORE_CASE)
+                .find(out)?.groupValues?.getOrNull(1)?.toIntOrNull()
+            val parsedRtt = Regex("""time=([0-9.]+)\s*ms""", RegexOption.IGNORE_CASE)
+                .find(out)?.groupValues?.getOrNull(1)?.toDoubleOrNull()?.toLong()?.coerceAtLeast(1L)
+            PingTelemetry(reachable, parsedTtl, parsedRtt)
+        } finally {
+            runCatching { proc?.destroyForcibly() }
+        }
+    }.getOrDefault(PingTelemetry(false, null, null))
 
     private fun isPrivateIpv4(ip: String): Boolean {
         val octets = ip.split(".").mapNotNull { it.toIntOrNull() }
@@ -628,9 +718,9 @@ class NetworkScannerEngine(
         grabBanners: Boolean,
         onProgress: suspend (ScanProgressUpdate) -> Unit
     ): List<PortResult> = coroutineScope {
-        val sem = Semaphore(concurrency.coerceIn(10, 250))
+        val sem = Semaphore(concurrency.coerceIn(10, 64))
         val total = ports.size.coerceAtLeast(1)
-        var completed = 0
+        val completed = AtomicInteger(0)
 
         ports.map { port ->
             async {
@@ -668,12 +758,12 @@ class NetworkScannerEngine(
                         banner = banner,
                         responseTimeMs = rttMs
                     )
-                    completed++
-                    if (state == PortState.OPEN || completed % 25 == 0) {
-                        val frac = 0.18f + (completed.toFloat() / total) * 0.36f
+                    val done = completed.incrementAndGet()
+                    if (state == PortState.OPEN || done % 25 == 0) {
+                        val frac = 0.18f + (done.toFloat() / total) * 0.36f
                         onProgress(
                             ScanProgressUpdate(
-                                phaseLabel = "Port scan: $completed/$total",
+                                phaseLabel = "Port scan: $done/$total",
                                 progress = frac,
                                 discoveredPort = if (state == PortState.OPEN) result else null
                             )
@@ -1055,7 +1145,7 @@ class NetworkScannerEngine(
     ): List<ConnectedDeviceDetail> = coroutineScope {
         val gatewayIp = wifi?.gatewayIp?.takeIf { it.isNotBlank() && it != "0.0.0.0" }.orEmpty()
         val localIp = wifi?.localIp?.takeIf { it.isNotBlank() && it != "0.0.0.0" }.orEmpty()
-        val routerDistMeters = wifi?.estimatedDistanceMeters?.takeIf { it > 0.0 } ?: 3.5
+        val routerDistMeters = wifi?.estimatedDistanceMeters?.takeIf { it > 0.0 } ?: 0.0
 
         val candidateIps = linkedSetOf<String>()
         if (gatewayIp.isNotBlank()) candidateIps += gatewayIp
@@ -1155,11 +1245,11 @@ class NetworkScannerEngine(
                 b.name.isNotBlank() && b.name != "Unknown BLE" &&
                     (identity.displayName.contains(b.name, ignoreCase = true) || b.name.contains(identity.vendor, ignoreCase = true))
             }
-            val rtt = host?.rttMs ?: 3L
+            val rtt = host?.rttMs ?: 0L
             val (distMeters, distSrc) = NetworkTelemetryHelper.estimateLanPeerDistanceMeters(
                 baseRouterMeters = routerDistMeters,
                 rttMs = rtt,
-                bleRssi = bleMatch?.rssi,
+                bleRssi = bleMatch?.rssi?.takeIf { it < 0 },
                 isThisDevice = isThisDevice,
                 isRouter = isRouter
             )
@@ -1250,25 +1340,29 @@ class NetworkScannerEngine(
         }
         // 2. Netlink fallback via `ip neigh show` (works on Android 10-15 where /proc/net/arp is SELinux blocked)
         runCatching {
-            val proc = ProcessBuilder("ip", "neigh", "show")
-                .redirectErrorStream(true)
-                .start()
-            val macRegex = Regex("lladdr\\s+([0-9a-fA-F:]{17})")
-            proc.inputStream.bufferedReader().useLines { lines ->
-                lines.forEach { line ->
-                    val upper = line.uppercase(Locale.US)
-                    if ("FAILED" in upper || "INCOMPLETE" in upper) return@forEach
-                    val ip = line.substringBefore(" ").trim()
-                    if (ip.matches(Regex("^\\d{1,3}(\\.\\d{1,3}){3}$"))) {
-                        val mac = macRegex.find(line)?.groupValues?.getOrNull(1)?.uppercase(Locale.US)
-                        if (!mac.isNullOrBlank() && mac != "00:00:00:00:00:00") {
-                            map.putIfAbsent(ip, mac)
+            var proc: Process? = null
+            try {
+                proc = ProcessBuilder("ip", "neigh", "show")
+                    .redirectErrorStream(true)
+                    .start()
+                val macRegex = Regex("lladdr\\s+([0-9a-fA-F:]{17})")
+                proc.inputStream.bufferedReader().useLines { lines ->
+                    lines.forEach { line ->
+                        val upper = line.uppercase(Locale.US)
+                        if ("FAILED" in upper || "INCOMPLETE" in upper) return@forEach
+                        val ip = line.substringBefore(" ").trim()
+                        if (ip.matches(Regex("^\\d{1,3}(\\.\\d{1,3}){3}$"))) {
+                            val mac = macRegex.find(line)?.groupValues?.getOrNull(1)?.uppercase(Locale.US)
+                            if (!mac.isNullOrBlank() && mac != "00:00:00:00:00:00") {
+                                map.putIfAbsent(ip, mac)
+                            }
                         }
                     }
                 }
+                proc.waitFor(800, TimeUnit.MILLISECONDS)
+            } finally {
+                runCatching { proc?.destroyForcibly() }
             }
-            proc.waitFor(800, TimeUnit.MILLISECONDS)
-            proc.destroy()
         }
         return map to rootUsed
     }
@@ -1282,11 +1376,11 @@ class NetworkScannerEngine(
             "windows" in banners || "microsoft" in banners || 445 in openNums || 3389 in openNums -> "Windows"
             548 in openNums || 62078 in openNums || "apple" in banners -> "macOS / iOS"
             5555 in openNums -> "Android"
-            "routeros" in banners || "openwrt" in banners || 53 in openNums && 1900 in openNums -> "Router / Embedded OS"
+            "routeros" in banners || "openwrt" in banners || (53 in openNums && 1900 in openNums) -> "Router / Embedded OS"
             ttl != null && ttl > 128 -> "Network Appliance / Cisco"
             ttl != null && ttl in 65..128 -> "Windows"
             22 in openNums -> "Linux / Unix"
-            else -> "Linux / Embedded"
+            else -> "Unknown"
         }
     }
 
