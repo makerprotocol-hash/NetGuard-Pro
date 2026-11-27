@@ -195,37 +195,6 @@ class SecurePrefsManager(context: Context) {
         return Triple(target, score, risk)
     }
 
-    fun getGuestSessionStartedAt(): Long {
-        val dec = decrypt(prefs.getString(KEY_GUEST_START_ENC, null))
-        return dec.toLongOrNull() ?: -1L
-    }
-
-    fun startGuestSessionIfUnset(nowMillis: Long = System.currentTimeMillis()): Long {
-        val existing = getGuestSessionStartedAt()
-        if (existing > 0L) return existing
-        prefs.edit().putString(KEY_GUEST_START_ENC, encrypt(nowMillis.toString())).apply()
-        return nowMillis
-    }
-
-    fun getGuestRemainingMillis(nowMillis: Long = System.currentTimeMillis()): Long {
-        val started = getGuestSessionStartedAt()
-        if (started <= 0L) return GUEST_TRIAL_DURATION_MS
-        val elapsed = (nowMillis - started).coerceAtLeast(0L)
-        return (GUEST_TRIAL_DURATION_MS - elapsed).coerceAtLeast(0L)
-    }
-
-    fun hasGuestTrialStarted(): Boolean = getGuestSessionStartedAt() > 0L
-
-    fun hasGuestTrialExpired(nowMillis: Long = System.currentTimeMillis()): Boolean {
-        val started = getGuestSessionStartedAt()
-        return started > 0L && (nowMillis - started) >= GUEST_TRIAL_DURATION_MS
-    }
-
-    fun hasActiveGuestSession(nowMillis: Long = System.currentTimeMillis()): Boolean {
-        val started = getGuestSessionStartedAt()
-        return started > 0L && (nowMillis - started) < GUEST_TRIAL_DURATION_MS
-    }
-
     fun clearDevicePresenceCache() {
         appContext.getSharedPreferences("netguard_device_presence", Context.MODE_PRIVATE)
             .edit()
@@ -234,14 +203,12 @@ class SecurePrefsManager(context: Context) {
     }
 
     private companion object {
-        const val GUEST_TRIAL_DURATION_MS = 60L * 60L * 1000L
         const val PREFS_NAME = "netguard_secure_prefs"
         const val ANDROID_KEYSTORE = "AndroidKeyStore"
         const val KEY_ALIAS = "netguard_master_aes_key"
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val KEY_SHODAN_ENC = "shodan_key_enc"
         const val KEY_CENSYS_ENC = "censys_key_enc"
-        const val KEY_GUEST_START_ENC = "guest_start_enc"
         const val KEY_TIMEOUT_MS = "timeout_ms"
         const val KEY_CONCURRENCY = "max_concurrency"
         const val KEY_PORT_START = "port_start"

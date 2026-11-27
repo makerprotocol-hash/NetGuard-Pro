@@ -53,6 +53,9 @@ class ScheduledScanWorker(
             intelClient = ExternalIntelClient()
         )
 
+        val uid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull()
+            ?: return Result.success()
+
         return runCatching {
             val report = engine.runFullScan(
                 rawTarget = target,
@@ -60,7 +63,6 @@ class ScheduledScanWorker(
                 settings = settings,
                 onProgress = {}
             )
-            val uid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull() ?: "guest"
             db.scanDao().upsertScan(
                 LocalScanEntity(
                     id = report.localId,

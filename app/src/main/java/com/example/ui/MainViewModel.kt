@@ -138,16 +138,11 @@ class MainViewModel(
     private var activeAiJob: Job? = null
     private var lastHandledCompletedId: String? = null
 
-    private val isGuestMode: Boolean = currentUserId == GUEST_USER_ID
-
     init {
         viewModelScope.launch {
             runCatching {
                 seeder.ensureCveSeeded()
                 _cveCount.value = cveDao.count()
-                if (!isGuestMode) {
-                    scanDao.migrateUserScans(GUEST_USER_ID, currentUserId)
-                }
                 if (_activeReport.value == null) {
                     val cached = scanDao.getLatestScanForUser(currentUserId)
                     if (cached != null) {
@@ -169,13 +164,15 @@ class MainViewModel(
         viewModelScope.launch {
             ScanServiceCoordinator.latestCompletedReport.collect { pair ->
                 if (pair != null) {
-                    val (report, _) = pair
+                    val (report, navigateToResults) = pair
                     if (report.localId != lastHandledCompletedId) {
                         lastHandledCompletedId = report.localId
                         _activeReport.value = report
-                        if (_settings.value.autoRunAi && report.aiReport.isNullOrBlank()) {
+                        if (navigateToResults && _settings.value.autoRunAi && report.aiReport.isNullOrBlank()) {
                             generateAiReport(report)
-                        } else if (report.aiReport.isNullOrBlank()) {
+                        } else if (!report.aiReport.isNullOrBlank()) {
+                            _aiState.value = AiReportUiState.Success(report.aiReport)
+                        } else {
                             _aiState.value = AiReportUiState.Idle
                         }
                     }
@@ -194,19 +191,15 @@ class MainViewModel(
         }
     }
 
-    private val cloudScansFlow = if (isGuestMode) {
-        kotlinx.coroutines.flow.flowOf(emptyList<FirestoreScanRecord>())
-    } else {
-        firestoreRepo.observeScans(currentUserId)
-            .catch { error ->
-                val firestoreError = generateSequence(error) { it.cause }
-                    .filterIsInstance<FirebaseFirestoreException>()
-                    .firstOrNull()
-                if (firestoreError == null && error is CancellationException) throw error
-                Log.w(TAG, "Cloud scan stream fallback to local Room cache", firestoreError ?: error)
-                emit(emptyList<FirestoreScanRecord>())
-            }
-    }
+    private val cloudScansFlow = firestoreRepo.observeScans(currentUserId)
+        .catch { error ->
+            val firestoreError = generateSequence(error) { it.cause }
+                .filterIsInstance<FirebaseFirestoreException>()
+                .firstOrNull()
+            if (firestoreError == null && error is CancellationException) throw error
+            Log.w(TAG, "Cloud scan stream fallback to local Room cache", firestoreError ?: error)
+            emit(emptyList<FirestoreScanRecord>())
+        }
 
     val historyState: StateFlow<HistoryUiState> = combine(
         scanDao.observeScansForUser(currentUserId),
@@ -357,9 +350,7 @@ class MainViewModel(
                         }
                         val docId = report.cloudId ?: report.localId
                         runCatching { scanDao.updateAiReport(docId, chunk.markdown) }
-                        if (!isGuestMode) {
-                            firestoreRepo.updateAiReport(docId, chunk.markdown)
-                        }
+                        firestoreRepo.updateAiReport(docId, chunk.markdown)
                     }
                     is AiStreamChunk.Error -> {
                         _aiState.value = AiReportUiState.Error(chunk.message)
@@ -372,12 +363,10 @@ class MainViewModel(
     fun deleteHistoryItem(item: ScanHistoryItem) {
         viewModelScope.launch {
             runCatching { scanDao.deleteScanById(item.id) }
-            if (!isGuestMode) {
-                firestoreRepo.deleteScan(item.id)
-                    .onFailure {
-                        _events.tryEmit(ScannerUiEvent.ToastMessage("Removed locally; cloud sync pending."))
-                    }
-            }
+            firestoreRepo.deleteScan(item.id)
+                .onFailure {
+                    _events.tryEmit(ScannerUiEvent.ToastMessage("Removed locally; cloud sync pending."))
+                }
         }
     }
 
@@ -428,7 +417,6 @@ class MainViewModel(
     }
 
     companion object {
-        const val GUEST_USER_ID = "guest"
         private const val TAG = "NetGuardMainVM"
     }
 }

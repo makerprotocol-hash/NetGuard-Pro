@@ -22,15 +22,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudSync
-import androidx.compose.material.icons.filled.LockClock
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Radar
-import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -57,16 +54,11 @@ import com.example.auth.attemptAutoSignIn
 import com.example.ui.AppStrings
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.RiskCriticalRed
-import com.example.ui.theme.RiskHighOrange
 
 @Composable
 fun AuthScreen(
     strings: AppStrings,
-    guestExpired: Boolean,
-    guestAlreadyStarted: Boolean,
-    guestRemainingMillis: Long,
-    onAuthSuccess: () -> Unit,
-    onContinueAsGuest: () -> Unit
+    onAuthSuccess: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -121,38 +113,6 @@ fun AuthScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
             )
-
-            if (guestExpired) {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = RiskHighOrange.copy(alpha = 0.16f)),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .border(1.dp, RiskHighOrange, RoundedCornerShape(14.dp))
-                        .testTag("guest_expired_banner")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        Icon(Icons.Default.LockClock, contentDescription = null, tint = RiskHighOrange)
-                        Spacer(Modifier.width(10.dp))
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                text = strings.guestExpiredTitle,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = RiskHighOrange,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = strings.guestExpiredNotice,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
-                }
-            }
 
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -209,36 +169,6 @@ fun AuthScreen(
                     errorMessage = msg
                 }
             )
-
-            if (!guestExpired) {
-                val minsLeft = ((guestRemainingMillis / 1000L) / 60L).coerceAtLeast(1L)
-                val skipText = if (guestAlreadyStarted) {
-                    "Resume Guest Session ($minsLeft min left)"
-                } else {
-                    strings.skipAsGuest
-                }
-                OutlinedButton(
-                    onClick = onContinueAsGuest,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp)
-                        .testTag("skip_guest_button"),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Timer,
-                        contentDescription = null,
-                        tint = ElectricCyan,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = skipText,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = ElectricCyan
-                    )
-                }
-            }
 
             Text(
                 text = strings.attribution,

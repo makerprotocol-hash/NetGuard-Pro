@@ -30,7 +30,6 @@ import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Router
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -43,7 +42,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -52,7 +50,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -100,12 +97,10 @@ import com.example.ui.stringsFor
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.NetGuardProTheme
-import com.example.ui.theme.RiskHighOrange
 import com.example.ui.theme.RiskLowGreen
 import com.example.worker.ScheduledScanWorker
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
-import kotlinx.coroutines.delay
 
 private object Routes {
     const val HOME = "home"
@@ -141,28 +136,8 @@ class MainActivity : ComponentActivity() {
             var activeLanguage by remember { mutableStateOf(initialSettings.language) }
             var showSplash by rememberSaveable { mutableStateOf(true) }
 
-            var isGuestActive by remember { mutableStateOf(prefsBootstrap.hasActiveGuestSession()) }
-            var guestRemainingMillis by remember { mutableLongStateOf(prefsBootstrap.getGuestRemainingMillis()) }
-            var guestExpired by remember { mutableStateOf(prefsBootstrap.hasGuestTrialExpired()) }
-            var guestAlreadyStarted by remember { mutableStateOf(prefsBootstrap.hasGuestTrialStarted()) }
-
             val currentUser by Firebase.auth.authStateFlow()
                 .collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
-
-            LaunchedEffect(isGuestActive, currentUser) {
-                if (isGuestActive && currentUser == null) {
-                    while (true) {
-                        val rem = prefsBootstrap.getGuestRemainingMillis()
-                        guestRemainingMillis = rem
-                        if (rem <= 0L) {
-                            isGuestActive = false
-                            guestExpired = true
-                            break
-                        }
-                        delay(1_000L)
-                    }
-                }
-            }
 
             NetGuardProTheme(themeMode = activeTheme) {
                 when {
@@ -175,29 +150,6 @@ class MainActivity : ComponentActivity() {
                             NetGuardAuthenticatedApp(
                                 currentUserId = user.uid,
                                 userEmail = user.email.orEmpty(),
-                                isGuest = false,
-                                guestRemainingMillis = 0L,
-                                onRequestGoogleSignIn = {},
-                                onAppearanceChanged = { theme, lang ->
-                                    activeTheme = theme
-                                    activeLanguage = lang
-                                }
-                            )
-                        }
-                    }
-                    isGuestActive -> {
-                        key(MainViewModel.GUEST_USER_ID) {
-                            NetGuardAuthenticatedApp(
-                                currentUserId = MainViewModel.GUEST_USER_ID,
-                                userEmail = "",
-                                isGuest = true,
-                                guestRemainingMillis = guestRemainingMillis,
-                                onRequestGoogleSignIn = {
-                                    isGuestActive = false
-                                    guestAlreadyStarted = prefsBootstrap.hasGuestTrialStarted()
-                                    guestRemainingMillis = prefsBootstrap.getGuestRemainingMillis()
-                                    guestExpired = prefsBootstrap.hasGuestTrialExpired()
-                                },
                                 onAppearanceChanged = { theme, lang ->
                                     activeTheme = theme
                                     activeLanguage = lang
@@ -208,23 +160,7 @@ class MainActivity : ComponentActivity() {
                     else -> {
                         AuthScreen(
                             strings = stringsFor(activeLanguage),
-                            guestExpired = guestExpired,
-                            guestAlreadyStarted = guestAlreadyStarted,
-                            guestRemainingMillis = guestRemainingMillis,
-                            onAuthSuccess = { isGuestActive = false },
-                            onContinueAsGuest = {
-                                prefsBootstrap.startGuestSessionIfUnset()
-                                guestAlreadyStarted = true
-                                val rem = prefsBootstrap.getGuestRemainingMillis()
-                                guestRemainingMillis = rem
-                                if (rem > 0L) {
-                                    guestExpired = false
-                                    isGuestActive = true
-                                } else {
-                                    guestExpired = true
-                                    isGuestActive = false
-                                }
-                            }
+                            onAuthSuccess = {}
                         )
                     }
                 }
@@ -238,9 +174,6 @@ class MainActivity : ComponentActivity() {
 private fun NetGuardAuthenticatedApp(
     currentUserId: String,
     userEmail: String,
-    isGuest: Boolean,
-    guestRemainingMillis: Long,
-    onRequestGoogleSignIn: () -> Unit,
     onAppearanceChanged: (com.example.ui.theme.ThemeMode, com.example.model.AppLanguage) -> Unit
 ) {
     val context = LocalContext.current
@@ -476,13 +409,6 @@ private fun NetGuardAuthenticatedApp(
                         .fillMaxSize()
                         .padding(innerPadding)
                 ) {
-                    if (isGuest && showChromeNav) {
-                        GuestTrialCountdownBanner(
-                            remainingMillis = guestRemainingMillis,
-                            onSignInClick = onRequestGoogleSignIn
-                        )
-                    }
-
                     NavHost(
                         navController = navController,
                         startDestination = Routes.HOME,
@@ -570,14 +496,11 @@ private fun NetGuardAuthenticatedApp(
                                 strings = strings,
                                 settings = settings,
                                 userEmail = userEmail,
-                                isGuest = isGuest,
-                                guestRemainingMillis = guestRemainingMillis,
                                 cveCount = cveCount,
                                 isSyncingCves = isSyncingCves,
                                 rootProbe = rootProbe,
                                 onUpdateSettings = { vm.updateSettings(it) },
                                 onSyncCveFeed = { vm.syncCveDatabase() },
-                                onRequestSignIn = onRequestGoogleSignIn,
                                 onToggleRootMode = { enabled -> vm.setRootModeEnabled(enabled) }
                             )
                         }
@@ -602,52 +525,6 @@ private fun NetGuardAuthenticatedApp(
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun GuestTrialCountdownBanner(
-    remainingMillis: Long,
-    onSignInClick: () -> Unit
-) {
-    val totalSecs = (remainingMillis / 1000L).coerceAtLeast(0L)
-    val mins = totalSecs / 60L
-    val secs = totalSecs % 60L
-    val isUrgent = mins < 5L
-    val accent = if (isUrgent) RiskHighOrange else ElectricCyan
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp)
-            .background(accent.copy(alpha = 0.12f), RoundedCornerShape(12.dp))
-            .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
-            .padding(horizontal = 12.dp, vertical = 4.dp)
-            .testTag("guest_countdown_banner"),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                imageVector = Icons.Default.Timer,
-                contentDescription = null,
-                tint = accent,
-                modifier = Modifier.size(16.dp)
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = String.format("Guest Mode • %02d:%02d left", mins, secs),
-                style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFontFamily),
-                color = accent,
-                fontWeight = FontWeight.SemiBold
-            )
-        }
-        TextButton(
-            onClick = onSignInClick,
-            modifier = Modifier.testTag("guest_banner_sign_in")
-        ) {
-            Text("Sign In", style = MaterialTheme.typography.labelLarge, color = accent)
         }
     }
 }

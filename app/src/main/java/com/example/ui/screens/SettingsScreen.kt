@@ -97,14 +97,11 @@ fun SettingsScreen(
     strings: AppStrings,
     settings: ScannerSettings,
     userEmail: String,
-    isGuest: Boolean,
-    guestRemainingMillis: Long,
     cveCount: Int,
     isSyncingCves: Boolean,
     rootProbe: RootProbeResult? = null,
     onUpdateSettings: (ScannerSettings) -> Unit,
     onSyncCveFeed: () -> Unit,
-    onRequestSignIn: () -> Unit,
     onToggleRootMode: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -167,64 +164,35 @@ fun SettingsScreen(
                 title = "Cloud Identity & Sync",
                 icon = Icons.Default.Security
             ) {
-                if (isGuest) {
-                    val mins = (guestRemainingMillis / 1000L) / 60L
-                    val secs = (guestRemainingMillis / 1000L) % 60L
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Guest Trial Session",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = String.format("%02d:%02d remaining before Google Sign-In is required", mins, secs),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = ElectricCyan
-                            )
-                        }
-                        Button(
-                            onClick = onRequestSignIn,
-                            modifier = Modifier.testTag("guest_settings_sign_in_button")
-                        ) {
-                            Text("Sign In")
-                        }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = userEmail.ifBlank { "Authenticated Google Account" },
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "Multi-device Firestore history sync active",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
-                } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                    OutlinedButton(
+                        onClick = { signOut(credentialManager, scope) },
+                        modifier = Modifier.testTag("sign_out_button")
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = userEmail.ifBlank { "Authenticated Google Account" },
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = "Multi-device Firestore history sync active",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        OutlinedButton(
-                            onClick = { signOut(credentialManager, scope) },
-                            modifier = Modifier.testTag("sign_out_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.Logout,
-                                contentDescription = null,
-                                tint = RiskCriticalRed,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(strings.signOut, color = RiskCriticalRed)
-                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Logout,
+                            contentDescription = null,
+                            tint = RiskCriticalRed,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(strings.signOut, color = RiskCriticalRed)
                     }
                 }
             }

@@ -22,22 +22,22 @@ object ScanJsonSerializer {
             val openPortsArr = JSONArray()
             val servicesArr = JSONArray()
             val cveArr = JSONArray()
-            report.openPorts.forEach { p ->
+            report.openPorts.take(80).forEach { p ->
                 openPortsArr.put(p.port)
                 servicesArr.put(JSONObject().apply {
                     put("port", p.port)
                     put("host", p.hostIp)
                     put("service", p.service)
-                    put("banner", p.banner)
+                    put("banner", p.banner.take(180))
                     put("rtt_ms", p.responseTimeMs)
                 })
-                p.cveMatches.forEach { c ->
+                p.cveMatches.take(10).forEach { c ->
                     cveArr.put(JSONObject().apply {
                         put("cve_id", c.cveId)
                         put("cvss", c.cvss)
                         put("port", c.port)
                         put("service", c.service)
-                        put("description", c.description)
+                        put("description", c.description.take(240))
                     })
                 }
             }
@@ -46,7 +46,7 @@ object ScanJsonSerializer {
             put("cve_matches", cveArr)
 
             val sslArr = JSONArray()
-            report.sslFindings.forEach { s ->
+            report.sslFindings.take(15).forEach { s ->
                 sslArr.put(JSONObject().apply {
                     put("port", s.port)
                     put("subject", s.subject)
@@ -96,7 +96,7 @@ object ScanJsonSerializer {
             put("wifi", wifiObj)
 
             val localDevs = JSONArray()
-            report.discoveredHosts.forEach { h ->
+            report.discoveredHosts.take(40).forEach { h ->
                 localDevs.put(JSONObject().apply {
                     put("type", "host")
                     put("ip", h.ip)
@@ -104,7 +104,7 @@ object ScanJsonSerializer {
                     put("os_guess", h.osGuess)
                 })
             }
-            report.upnpDevices.forEach { u ->
+            report.upnpDevices.take(25).forEach { u ->
                 localDevs.put(JSONObject().apply {
                     put("type", "upnp")
                     put("name", u.friendlyName)
@@ -112,7 +112,7 @@ object ScanJsonSerializer {
                     put("ip", u.ip)
                 })
             }
-            report.mdnsServices.forEach { m ->
+            report.mdnsServices.take(25).forEach { m ->
                 localDevs.put(JSONObject().apply {
                     put("type", "mdns")
                     put("name", m.serviceName)

@@ -714,7 +714,10 @@ fun AiAnalysisTab(
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("AI Analysis Error", color = RiskCriticalRed, fontWeight = FontWeight.Bold)
                             Text(aiState.message, style = MaterialTheme.typography.bodySmall)
-                            Button(onClick = { onRegenerate(null) }) {
+                            Button(
+                                onClick = { onRegenerate(null) },
+                                modifier = Modifier.testTag("retry_ai_button")
+                            ) {
                                 Text("Retry NetGuard Pro AI Analysis")
                             }
                         }

@@ -304,26 +304,28 @@ object ScanServiceCoordinator {
             }
             publishCompleted(finalReport, navigateToResults)
 
-            // Persist locally in Room
-            runCatching {
-                val serialized = ScanJsonSerializer.serializeFull(finalReport)
-                db.scanDao().upsertScan(
-                    LocalScanEntity(
-                        id = firestoreDocId,
-                        userId = userId,
-                        target = finalReport.target,
-                        profile = finalReport.profile.label,
-                        timestampMillis = finalReport.timestampMillis,
-                        threatScore = finalReport.threatScore,
-                        riskLevel = finalReport.riskLevel.name,
-                        openPortsCount = finalReport.openPorts.size,
-                        rawJson = serialized,
-                        aiReport = null
+            // Persist locally in Room when userId is present
+            if (userId.isNotBlank()) {
+                runCatching {
+                    val serialized = ScanJsonSerializer.serializeFull(finalReport)
+                    db.scanDao().upsertScan(
+                        LocalScanEntity(
+                            id = firestoreDocId,
+                            userId = userId,
+                            target = finalReport.target,
+                            profile = finalReport.profile.label,
+                            timestampMillis = finalReport.timestampMillis,
+                            threatScore = finalReport.threatScore,
+                            riskLevel = finalReport.riskLevel.name,
+                            openPortsCount = finalReport.openPorts.size,
+                            rawJson = serialized,
+                            aiReport = null
+                        )
                     )
-                )
-            }.onFailure { err ->
-                if (err is CancellationException) throw err
-                Log.w(TAG, "Local Room save failed (results still active in UI): ${err.message}")
+                }.onFailure { err ->
+                    if (err is CancellationException) throw err
+                    Log.w(TAG, "Local Room save failed (results still active in UI): ${err.message}")
+                }
             }
 
             // Update widget telemetry safely
@@ -342,7 +344,7 @@ object ScanServiceCoordinator {
             // Sync to Firestore when signed in with Google
             runCatching {
                 val authedUser = Firebase.auth.currentUser
-                if (userId != "guest" && authedUser != null) {
+                if (userId.isNotBlank() && authedUser != null) {
                     firestoreRepo.saveScan(finalReport, firestoreDocId)
                         .onFailure { err -> Log.w(TAG, "Cloud sync deferred: ${err.message}") }
                 }
@@ -389,7 +391,8 @@ class NetworkScanForegroundService : Service() {
                 val rawTarget = intent.getStringExtra(EXTRA_TARGET).orEmpty()
                 val profileName = intent.getStringExtra(EXTRA_PROFILE) ?: ScanProfile.STANDARD.name
                 val profile = ScanProfile.entries.firstOrNull { it.name == profileName } ?: ScanProfile.STANDARD
-                val userId = intent.getStringExtra(EXTRA_USER_ID) ?: "guest"
+                val userId = intent.getStringExtra(EXTRA_USER_ID)
+                    ?: Firebase.auth.currentUser?.uid.orEmpty()
                 val navigateToResults = intent.getBooleanExtra(EXTRA_NAVIGATE_RESULTS, !isLanSnapshot)
 
                 val initialLabel = if (isLanSnapshot) {

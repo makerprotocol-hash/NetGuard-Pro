@@ -33,18 +33,18 @@ class GeminiAnalysisRepository {
         report: ScanReport,
         angleInstruction: String? = null
     ): Flow<AiStreamChunk> = flow {
-        val scanJson = ScanJsonSerializer.toAiPromptJson(report)
-        val prompt = buildString {
-            append("Analyze the following network security scan telemetry JSON and produce the full vulnerability assessment report:\n\n")
-            append(scanJson)
-            if (!angleInstruction.isNullOrBlank()) {
-                append("\n\nAdditional analysis focus: ")
-                append(angleInstruction)
-            }
-        }
-
         val accumulated = StringBuilder()
         try {
+            val scanJson = ScanJsonSerializer.toAiPromptJson(report)
+            val prompt = buildString {
+                append("Analyze the following network security scan telemetry JSON and produce the full vulnerability assessment report:\n\n")
+                append(scanJson)
+                if (!angleInstruction.isNullOrBlank()) {
+                    append("\n\nAdditional analysis focus: ")
+                    append(angleInstruction)
+                }
+            }
+
             withTimeout(60_000L) {
                 model.generateContentStream(prompt).collect { chunk ->
                     val text = chunk.text.orEmpty()
@@ -61,12 +61,25 @@ class GeminiAnalysisRepository {
             }
         } catch (e: TimeoutCancellationException) {
             Log.e(TAG, "AI vulnerability analysis timed out", e)
-            emit(AiStreamChunk.Error("AI vulnerability analysis timed out after 60 seconds. Tap Regenerate to retry."))
+            emit(AiStreamChunk.Error("AI vulnerability analysis timed out after 60 seconds. Tap Retry to try again."))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "AI vulnerability analysis failed", e)
-            emit(AiStreamChunk.Error(e.localizedMessage ?: "AI vulnerability analysis failed."))
+            val rawDetail = e.localizedMessage?.takeIf { it.isNotBlank() }
+                ?: e.cause?.localizedMessage?.takeIf { it.isNotBlank() }
+                ?: e::class.java.simpleName
+            val diagnosticHint = when {
+                rawDetail.contains("403", ignoreCase = true) ||
+                    rawDetail.contains("AppCheck", ignoreCase = true) ||
+                    rawDetail.contains("attestation", ignoreCase = true) ->
+                    "$rawDetail\n\nHint: Verify internet connectivity and Firebase App Check attestation (debug builds require an authorized debug token; release builds use reCAPTCHA)."
+                rawDetail.contains("Unable to resolve host", ignoreCase = true) ||
+                    rawDetail.contains("network", ignoreCase = true) ->
+                    "$rawDetail\n\nHint: An active internet connection is required for cloud AI vulnerability analysis."
+                else -> rawDetail
+            }
+            emit(AiStreamChunk.Error(diagnosticHint))
         }
     }
 
