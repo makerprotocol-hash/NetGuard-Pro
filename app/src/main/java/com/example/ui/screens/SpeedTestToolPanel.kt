@@ -360,7 +360,9 @@ fun SpeedTestToolPanel(
                                     type = "text/plain"
                                     putExtra(Intent.EXTRA_TEXT, text)
                                 }
-                                context.startActivity(Intent.createChooser(sendIntent, "Share Speed Test"))
+                                runCatching {
+                                    context.startActivity(Intent.createChooser(sendIntent, "Share Speed Test"))
+                                }
                             },
                             modifier = Modifier.height(50.dp)
                         ) {

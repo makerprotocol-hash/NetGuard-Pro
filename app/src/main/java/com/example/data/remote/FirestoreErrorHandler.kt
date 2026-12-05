@@ -1,6 +1,7 @@
 package com.example.data.remote
 
 import android.util.Log
+import com.example.BuildConfig
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
@@ -16,6 +17,18 @@ enum class OperationType(val value: String) {
     WRITE("write"),
 }
 
+internal fun maskEmailForLogs(email: String?): String {
+    if (email.isNullOrBlank()) return ""
+    val at = email.indexOf('@')
+    if (at <= 1) return "***"
+    return "${email.first()}***${email.substring(at)}"
+}
+
+internal fun maskUidForLogs(uid: String?): String {
+    if (uid.isNullOrBlank()) return ""
+    return if (uid.length <= 4) "***" else "${uid.take(4)}***"
+}
+
 fun handleFirestoreError(exception: Throwable, operationType: OperationType, path: String?): String {
     val causes = generateSequence(exception) { it.cause }
     val rootError = causes.firstOrNull { it is FirebaseFirestoreException }
@@ -24,29 +37,33 @@ fun handleFirestoreError(exception: Throwable, operationType: OperationType, pat
 
     val currentUser = runCatching { FirebaseAuth.getInstance().currentUser }.getOrNull()
 
-    val providerInfoList = currentUser?.providerData?.map { provider ->
+    val providerIds = currentUser?.providerData?.map { provider ->
         JSONObject().apply {
             put("providerId", provider.providerId)
-            put("email", provider.email)
         }
     } ?: emptyList()
 
     val authInfoJson = JSONObject().apply {
-        put("userId", currentUser?.uid)
-        put("email", currentUser?.email)
+        put("authenticated", currentUser != null)
+        put("userIdMasked", maskUidForLogs(currentUser?.uid))
+        put("emailMasked", maskEmailForLogs(currentUser?.email))
         put("emailVerified", currentUser?.isEmailVerified)
-        put("tenantId", currentUser?.tenantId)
-        put("providerInfo", JSONArray(providerInfoList))
+        put("providers", JSONArray(providerIds))
     }
 
+    val safePath = path?.replace(Regex("users/[^/]+"), "users/${maskUidForLogs(currentUser?.uid)}")
     val errorInfoJson = JSONObject().apply {
-        put("error", rootError.message ?: rootError.toString())
+        put("error", rootError.message ?: rootError.javaClass.simpleName)
         put("operationType", operationType.value)
-        put("path", path)
+        put("path", safePath)
         put("authInfo", authInfoJson)
     }
 
     val jsonString = errorInfoJson.toString()
-    Log.e("FirestoreError", "Firestore Error: $jsonString")
+    if (BuildConfig.DEBUG) {
+        Log.e("FirestoreError", "Firestore Error: $jsonString")
+    } else {
+        Log.e("FirestoreError", "Firestore ${operationType.value} failed (${rootError.javaClass.simpleName})")
+    }
     return jsonString
 }

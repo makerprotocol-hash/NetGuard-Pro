@@ -2,7 +2,9 @@ package com.example.auth
 
 import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.util.Log
+import com.example.BuildConfig
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -51,6 +53,12 @@ import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 
 private const val TAG = "Auth"
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
 
 internal fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
     val listener = FirebaseAuth.AuthStateListener { auth ->
@@ -119,9 +127,14 @@ fun onGoogleSignInClicked(
     val request = GetCredentialRequest.Builder()
         .addCredentialOption(signInOption)
         .build()
+    val activity = context.findActivity()
+    if (activity == null) {
+        onAuthError("Unable to launch Google Sign-In from non-activity context")
+        return
+    }
     scope.launch {
         try {
-            val cred = credentialManager.getCredential(context as Activity, request).credential
+            val cred = credentialManager.getCredential(activity, request).credential
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
                 Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
@@ -130,10 +143,14 @@ fun onGoogleSignInClicked(
                 onAuthError("Unexpected credential type")
             }
         } catch (e: GetCredentialCancellationException) {
-            Log.w(TAG, "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
+            if (BuildConfig.DEBUG) {
+                Log.w(TAG, "Google Sign-In flow cancelled: ${e.javaClass.simpleName}")
+            }
             onAuthCancelled()
         } catch (e: Exception) {
-            Log.e(TAG, "Google Sign-In failed", e)
+            if (BuildConfig.DEBUG) {
+                Log.e(TAG, "Google Sign-In failed", e)
+            }
             onAuthError(e.localizedMessage ?: "Sign in failed")
         }
     }
@@ -149,7 +166,9 @@ fun signOut(
             try {
                 credentialManager.clearCredentialState(ClearCredentialStateRequest())
             } catch (e: Exception) {
-                Log.w(TAG, "Failed to clear credential state: ${e.message}")
+                if (BuildConfig.DEBUG) {
+                    Log.w(TAG, "Failed to clear credential state: ${e.javaClass.simpleName}")
+                }
             } finally {
                 Firebase.auth.signOut()
                 onSignOutComplete()

@@ -116,8 +116,15 @@ object ThreatScoreCalculator {
                 breakdown += "+15: Router admin exposed on WAN"
             }
             if (r.adminReachable) {
-                score += 5
-                breakdown += "+5: Unencrypted HTTP router admin portal on ${r.gatewayIp}"
+                val isHttpsOnly = r.credentialAuditAdvisory.contains("https://", ignoreCase = true) &&
+                    !r.credentialAuditAdvisory.contains("http://", ignoreCase = true)
+                if (isHttpsOnly) {
+                    score += 2
+                    breakdown += "+2: HTTPS router admin portal reachable on LAN (${r.gatewayIp})"
+                } else {
+                    score += 5
+                    breakdown += "+5: Unencrypted HTTP router admin portal on ${r.gatewayIp}"
+                }
             }
         }
 
@@ -146,5 +153,14 @@ object ThreatScoreCalculator {
             riskLevel = RiskLevel.fromScore(capped),
             breakdown = breakdown
         )
+    }
+
+    fun securityGradeForScore(score: Int): String = when (score.coerceIn(0, 100)) {
+        in 0..10 -> "A+"
+        in 11..20 -> "A"
+        in 21..40 -> "B"
+        in 41..60 -> "C"
+        in 61..80 -> "D"
+        else -> "F"
     }
 }

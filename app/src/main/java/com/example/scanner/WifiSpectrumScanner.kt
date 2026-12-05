@@ -363,7 +363,9 @@ object WifiSpectrumScanner {
             "iphone", "galaxy", "pixel", "androidap", "android", "redmi", "xiaomi",
             "poco", "oneplus", "realme", "oppo", "vivo", "hotspot", "phone", "s21", "s22", "s23", "s24"
         ).any { it in s }
-        if (isPhoneName || (v.contains("private / randomized") && !s.contains("wifi") && !s.contains("5g"))) {
+        val isRandomized = v.contains("private wi-fi") || v.contains("private / randomized") ||
+            DeviceClassifier.isRandomizedMac(bssid)
+        if (isPhoneName || (isRandomized && !s.contains("wifi") && !s.contains("5g"))) {
             return WifiDeviceKind.PHONE_HOTSPOT
         }
         val isPrinterOrIot = listOf(

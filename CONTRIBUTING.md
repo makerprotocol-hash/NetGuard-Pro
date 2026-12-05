@@ -8,8 +8,9 @@ Thank you for your interest in **NetGuard Pro** by **Walid Benbouzid (MakerProto
 
 ## How Authorized Contributors & Testers Can Help
 1. **Report Bugs:** Use `.github/ISSUE_TEMPLATE/bug_report.yml` with your Android version, device model, `versionName`, and exact reproduction steps.
-2. **Suggest Features:** Use `.github/ISSUE_TEMPLATE/feature_request.yml` and check `ROADMAP.md` first to see if the capability is already scheduled in an upcoming milestone (`M3`–`M5`).
+2. **Suggest Features:** Use `.github/ISSUE_TEMPLATE/feature_request.yml` and check `ROADMAP.md` first to see if the capability is already scheduled in an upcoming milestone (`M4`–`M6`).
 3. **Authorized Code Contributions:** If you have explicit written contributor authorization from MakerProtocol:
+   - Copy the sanitized Firebase templates locally before building (`app/google-services.example.json` &rarr; `app/google-services.json`, `app/firebase_applet_config.example.xml` &rarr; `app/src/main/res/values/firebase_applet_config.xml`) and never commit real `.env` files, keystores, or live Firebase config files.
    - Follow Kotlin + Jetpack Compose Material 3 conventions (`Theme.kt`, `ViewModel` + `StateFlow`, `Modifier.testTag` on interactive controls).
    - Never hardcode secrets, API keys, or synthetic/mock telemetry into scanners.
    - Verify builds and Robolectric tests before submitting changes:

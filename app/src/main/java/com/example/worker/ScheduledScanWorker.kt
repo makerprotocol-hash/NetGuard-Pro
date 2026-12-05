@@ -23,6 +23,7 @@ import com.example.data.local.AssetCatalogSeeder
 import com.example.data.local.LocalScanEntity
 import com.example.data.local.NetGuardDatabase
 import com.example.data.remote.ExternalIntelClient
+import com.example.data.remote.FirestoreScanRepository
 import com.example.model.ScanJsonSerializer
 import com.example.model.ScanProfile
 import com.example.scanner.NetworkScannerEngine
@@ -63,21 +64,24 @@ class ScheduledScanWorker(
                 settings = settings,
                 onProgress = {}
             )
+            val docId = "scan_${report.timestampMillis}_${report.localId.take(8)}"
+            val finalReport = report.copy(cloudId = docId)
             db.scanDao().upsertScan(
                 LocalScanEntity(
-                    id = report.localId,
+                    id = docId,
                     userId = uid,
-                    target = report.target,
-                    profile = report.profile.label,
-                    timestampMillis = report.timestampMillis,
-                    threatScore = report.threatScore,
-                    riskLevel = report.riskLevel.name,
-                    openPortsCount = report.openPorts.size,
-                    rawJson = ScanJsonSerializer.serializeFull(report),
+                    target = finalReport.target,
+                    profile = finalReport.profile.label,
+                    timestampMillis = finalReport.timestampMillis,
+                    threatScore = finalReport.threatScore,
+                    riskLevel = finalReport.riskLevel.name,
+                    openPortsCount = finalReport.openPorts.size,
+                    rawJson = ScanJsonSerializer.serializeFull(finalReport),
                     aiReport = null
                 )
             )
-            prefs.saveLastWidgetSummary(report.target, report.threatScore, report.riskLevel.name)
+            runCatching { FirestoreScanRepository(applicationContext).saveScan(finalReport, docId) }
+            prefs.saveLastWidgetSummary(finalReport.target, finalReport.threatScore, finalReport.riskLevel.name)
             runCatching { NetGuardWidgetProvider.refreshAll(applicationContext) }
 
             if (previousScore in 0 until report.threatScore) {

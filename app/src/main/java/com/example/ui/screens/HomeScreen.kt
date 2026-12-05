@@ -96,6 +96,39 @@ import com.example.ui.theme.RiskCriticalRed
 import com.example.ui.theme.RiskHighOrange
 import kotlinx.coroutines.launch
 
+internal fun validateScanTarget(raw: String): String? {
+    val cleaned = raw.trim()
+    if (cleaned.isBlank()) return "Enter an IPv4 address, CIDR subnet (e.g. 192.168.1.0/24), or hostname"
+    if (cleaned.any { it.isWhitespace() || it.isISOControl() }) {
+        return "Target cannot contain spaces or control characters"
+    }
+    if (cleaned.contains("/")) {
+        val normalized = cleaned.removePrefix("https://").removePrefix("http://")
+        if (!cleaned.startsWith("http", ignoreCase = true)) {
+            val parts = normalized.split("/")
+            if (parts.size != 2) return "Invalid CIDR format (expected ip/prefix)"
+            val prefix = parts[1].toIntOrNull()
+            if (prefix == null || prefix !in 0..32) return "CIDR prefix must be between 0 and 32"
+            val octets = parts[0].split(".")
+            if (octets.size != 4 || octets.any { it.toIntOrNull() !in 0..255 }) {
+                return "Invalid IPv4 network address in CIDR"
+            }
+        }
+    }
+    val hostOnly = cleaned.removePrefix("https://").removePrefix("http://")
+        .substringBefore("/").substringBefore(":")
+    if (hostOnly.isBlank()) return "Enter a valid host or IP"
+    if (hostOnly.matches(Regex("^[0-9.]+$"))) {
+        val octets = hostOnly.split(".")
+        if (octets.size != 4 || octets.any { it.toIntOrNull() !in 0..255 }) {
+            return "Invalid IPv4 address (octets must be 0-255)"
+        }
+    } else if (!hostOnly.matches(Regex("^[a-zA-Z0-9._-]+$"))) {
+        return "Target contains unsupported characters"
+    }
+    return null
+}
+
 @Composable
 fun HomeScreen(
     strings: AppStrings,
@@ -115,6 +148,7 @@ fun HomeScreen(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var targetInput by rememberSaveable { mutableStateOf(initialTarget.ifBlank { "192.168.1.1" }) }
+    var targetError by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedProfile by rememberSaveable { mutableStateOf(ScanProfile.STANDARD) }
     var dropdownExpanded by remember { mutableStateOf(false) }
     var dismissRootWarning by rememberSaveable { mutableStateOf(false) }
@@ -464,8 +498,21 @@ fun HomeScreen(
             // Target Input & Quick Chips
             OutlinedTextField(
                 value = targetInput,
-                onValueChange = { targetInput = it },
+                onValueChange = {
+                    targetInput = it
+                    targetError = validateScanTarget(it)
+                },
                 label = { Text(strings.targetHint) },
+                isError = targetError != null,
+                supportingText = targetError?.let { err ->
+                    {
+                        Text(
+                            text = err,
+                            color = RiskCriticalRed,
+                            modifier = Modifier.testTag("target_input_error")
+                        )
+                    }
+                },
                 singleLine = true,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = JetBrainsMonoFontFamily),
                 leadingIcon = { Icon(Icons.Default.Router, contentDescription = null, tint = ElectricCyan) },
@@ -475,6 +522,7 @@ fun HomeScreen(
                             coroutineScope.launch {
                                 NetworkToolsRunner.detectActiveLanSubnet(context)?.let { subnet ->
                                     targetInput = subnet
+                                    targetError = null
                                 }
                             }
                         },
@@ -503,7 +551,10 @@ fun HomeScreen(
                     selected = false,
                     onClick = {
                         coroutineScope.launch {
-                            NetworkToolsRunner.detectActiveLanSubnet(context)?.let { targetInput = it }
+                            NetworkToolsRunner.detectActiveLanSubnet(context)?.let {
+                                targetInput = it
+                                targetError = null
+                            }
                         }
                     },
                     label = { Text("Detect My LAN", style = MaterialTheme.typography.labelSmall) }
@@ -511,7 +562,10 @@ fun HomeScreen(
                 listOf("192.168.1.1", "192.168.1.0/24", "scanme.nmap.org", "cloudflare.com").forEach { sample ->
                     FilterChip(
                         selected = targetInput == sample,
-                        onClick = { targetInput = sample },
+                        onClick = {
+                            targetInput = sample
+                            targetError = null
+                        },
                         label = { Text(sample, style = MaterialTheme.typography.labelSmall) }
                     )
                 }
@@ -576,7 +630,15 @@ fun HomeScreen(
             // Start / Stop Scan CTA + 1-Tap Full Wi-Fi LAN Scan
             Button(
                 onClick = {
-                    if (isScanning) onStopScan() else onStartScan(targetInput, selectedProfile)
+                    if (isScanning) {
+                        onStopScan()
+                    } else {
+                        val err = validateScanTarget(targetInput)
+                        targetError = err
+                        if (err == null) {
+                            onStartScan(targetInput.trim(), selectedProfile)
+                        }
+                    }
                 },
                 modifier = Modifier
                     .fillMaxWidth()
@@ -608,6 +670,7 @@ fun HomeScreen(
                         coroutineScope.launch {
                             val subnet = NetworkToolsRunner.detectActiveLanSubnet(context) ?: "192.168.1.0/24"
                             targetInput = subnet
+                            targetError = null
                             onStartScan(subnet, ScanProfile.QUICK)
                         }
                     },

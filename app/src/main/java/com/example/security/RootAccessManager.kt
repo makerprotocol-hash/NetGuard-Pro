@@ -37,10 +37,22 @@ object RootAccessManager {
             runCatching { File(path).exists() }.getOrDefault(false)
         } || runCatching {
             val proc = ProcessBuilder("which", "su").redirectErrorStream(true).start()
-            val out = proc.inputStream.bufferedReader().readText().trim()
-            proc.waitFor(800, TimeUnit.MILLISECONDS)
-            proc.destroy()
-            out.isNotBlank()
+            try {
+                val future = java.util.concurrent.CompletableFuture.supplyAsync {
+                    runCatching { proc.inputStream.bufferedReader().use { it.readText() }.trim() }.getOrDefault("")
+                }
+                val finished = proc.waitFor(800, TimeUnit.MILLISECONDS)
+                if (!finished) {
+                    proc.destroyForcibly()
+                    false
+                } else {
+                    val out = runCatching { future.get(300, TimeUnit.MILLISECONDS) }.getOrDefault("")
+                    proc.exitValue() == 0 && out.isNotBlank()
+                }
+            } finally {
+                runCatching { proc.inputStream.close() }
+                runCatching { proc.destroyForcibly() }
+            }
         }.getOrDefault(false)
     }
 
@@ -65,13 +77,24 @@ object RootAccessManager {
         val proc = ProcessBuilder("su", "-c", command)
             .redirectErrorStream(true)
             .start()
-        val finished = proc.waitFor(timeoutMs, TimeUnit.MILLISECONDS)
-        val output = proc.inputStream.bufferedReader().use { it.readText() }
-        if (!finished) {
-            proc.destroyForcibly()
-            null
-        } else {
-            if (proc.exitValue() == 0 || output.isNotBlank()) output else null
+        try {
+            val outputFuture = java.util.concurrent.CompletableFuture.supplyAsync {
+                runCatching {
+                    proc.inputStream.bufferedReader().use { it.readText() }
+                }.getOrDefault("")
+            }
+            val finished = proc.waitFor(timeoutMs, TimeUnit.MILLISECONDS)
+            if (!finished) {
+                proc.destroyForcibly()
+                outputFuture.cancel(true)
+                null
+            } else {
+                val output = runCatching { outputFuture.get(500, TimeUnit.MILLISECONDS) }.getOrDefault("")
+                if (proc.exitValue() == 0 || output.isNotBlank()) output else null
+            }
+        } finally {
+            runCatching { proc.inputStream.close() }
+            runCatching { proc.destroyForcibly() }
         }
     }.getOrNull()
 

@@ -10,8 +10,9 @@
 
 | Version | Supported | Notes |
 | :--- | :--- | :--- |
-| `v1.1.x` | Yes | Current release receiving security fixes and telemetry updates |
-| `v1.0.x` | No | Upgrade to `v1.1.0` for permission, telemetry, and process-cleanup fixes |
+| `v1.2.x` | Yes | Current release with SSRF/CSV/root-process hardening, public-repo credential hygiene, and Privacy-Redacted Exports |
+| `v1.1.x` | No | Upgrade to `v1.2.0` for security hardening and exported-component fixes |
+| `v1.0.x` | No | Upgrade to `v1.2.0` |
 
 ---
 
@@ -29,7 +30,10 @@ You can expect an initial acknowledgment within **72 hours** and status updates 
 ---
 
 ## Built-In Security & Privacy Guarantees
-- **Encrypted Local Secrets:** Optional third-party API keys (e.g., Shodan/Censys) are stored via Android `EncryptedSharedPreferences` backed by Android Keystore.
-- **Private MAC Protection:** Locally administered randomized MAC addresses are identified on-device and never sent to external IEEE OUI APIs.
-- **Zero-Trust Cloud Rules:** Firebase Firestore security rules enforce strict authenticated per-user ownership and schema validation.
+- **Hardware-Backed Encrypted Local Secrets:** Optional third-party API keys (e.g., Shodan/Censys) and user settings are encrypted on-device with **AndroidKeyStore hardware-backed AES-256-GCM** (`SecurePrefsManager`).
+- **Public Repository Sanitization:** Real Firebase configs (`google-services.json`, `firebase_applet_config.xml`), `.env` secrets, and keystores are git-ignored; sanitized `.example` templates are provided for contributors.
+- **Authenticated Cloud Access & Zero-Trust Rules:** Google Sign-In via Jetpack Credential Manager is mandatory; Firestore security rules enforce strict authenticated per-user ownership, schema bounds, and immutable audit ownership.
+- **Exported Component & Broadcast Hardening:** App widget scan broadcasts are non-implicit and gated on active authenticated user state.
+- **Network Parser & Subprocess Hardening:** UPnP SSDP XML location fetches block loopback/metadata/non-sender targets and disable redirects; DoH/HTTP probes validate schemes and URL-encode parameters; root (`su`) command streams drain asynchronously with bounded timeouts; CSV exports neutralize spreadsheet formula prefixes; logs redact UIDs/emails and strip debug logging in release builds.
+- **Privacy-Redacted Exports & Private MAC Protection:** Locally administered randomized MAC addresses are never sent to external IEEE OUI APIs, and `ExportTab` includes one-tap masking for private IPs, MACs, and Wi-Fi SSIDs across PDF/TXT/JSON/CSV/QR outputs.
 - **Authorized Auditing Only:** NetGuard Pro must only be used on networks and devices you own or have explicit written authorization to assess.

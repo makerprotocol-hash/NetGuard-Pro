@@ -248,25 +248,16 @@ fun TopologyScreen(
                         color = if (isScanning) ElectricCyan else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = onRefreshLan,
-                        enabled = !isScanning,
-                        modifier = Modifier.testTag("topology_refresh_lan")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = "Scan LAN devices",
-                            tint = if (isScanning) MaterialTheme.colorScheme.onSurfaceVariant else ElectricCyan
-                        )
-                    }
-                    if (allNodes.isNotEmpty()) {
-                        IconButton(
-                            onClick = { /* handled below via state hoisted cleanly */ },
-                            enabled = false,
-                            modifier = Modifier.size(0.dp)
-                        ) {}
-                    }
+                IconButton(
+                    onClick = onRefreshLan,
+                    enabled = !isScanning,
+                    modifier = Modifier.testTag("topology_refresh_lan")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Refresh,
+                        contentDescription = "Scan LAN devices",
+                        tint = if (isScanning) MaterialTheme.colorScheme.onSurfaceVariant else ElectricCyan
+                    )
                 }
             }
 

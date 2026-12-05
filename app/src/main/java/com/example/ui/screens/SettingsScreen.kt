@@ -579,6 +579,31 @@ fun SettingsScreen(
                     }
                 }
 
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(
+                        "web" to ("+ Web Stack" to listOf(80, 443, 8000, 8080, 8443)),
+                        "db" to ("+ Databases" to listOf(1433, 1521, 3306, 5432, 6379, 27017)),
+                        "admin" to ("+ Remote Admin" to listOf(22, 23, 3389, 5900, 5985)),
+                        "mail" to ("+ Mail" to listOf(25, 110, 143, 465, 587, 993, 995))
+                    ).forEach { (key, pair) ->
+                        val (label, groupPorts) = pair
+                        FilterChip(
+                            selected = groupPorts.all { it in settings.customPorts },
+                            onClick = {
+                                val merged = (settings.customPorts + groupPorts).distinct().sorted()
+                                onUpdateSettings(settings.copy(customPorts = merged))
+                            },
+                            label = { Text(label) },
+                            modifier = Modifier.testTag("port_preset_$key")
+                        )
+                    }
+                }
+
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)

@@ -19,8 +19,10 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.Socket
+import java.net.URLEncoder
 import java.security.cert.X509Certificate
 import java.util.Date
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
@@ -374,6 +376,9 @@ object NetworkToolsRunner {
             val startNs = System.nanoTime()
 
             for (hop in 0 until 6) {
+                require(currentUrl.startsWith("http://", true) || currentUrl.startsWith("https://", true)) {
+                    "Unsupported redirect scheme"
+                }
                 val req = Request.Builder()
                     .url(currentUrl)
                     .header("User-Agent", userAgent)
@@ -386,7 +391,11 @@ object NetworkToolsRunner {
                         finalTls = "${hs.tlsVersion.javaName} • ${hs.cipherSuite.javaName}"
                     }
                     if (resp.isRedirect && !location.isNullOrBlank()) {
-                        currentUrl = resp.request.url.resolve(location)?.toString() ?: location
+                        val resolved = resp.request.url.resolve(location)?.toString() ?: location
+                        require(resolved.startsWith("http://", true) || resolved.startsWith("https://", true)) {
+                            "Blocked non-HTTP redirect scheme"
+                        }
+                        currentUrl = resolved
                     } else {
                         for (i in 0 until resp.headers.size) {
                             finalHeaders += resp.headers.name(i) to resp.headers.value(i)
@@ -534,12 +543,27 @@ object NetworkToolsRunner {
 
     fun calculateSubnet(rawInput: String): Result<SubnetInfo> = runCatching {
         val trimmed = rawInput.trim()
+        require(trimmed.isNotBlank()) { "Enter valid IPv4 CIDR (e.g. 192.168.1.0/24)" }
         val parts = trimmed.split("/")
-        val ipStr = parts.firstOrNull()?.trim().orEmpty()
-        val prefix = parts.getOrNull(1)?.trim()?.toIntOrNull()?.coerceIn(0, 32) ?: 24
-        val octets = ipStr.split(".").mapNotNull { it.toIntOrNull() }
-        require(octets.size == 4 && octets.all { it in 0..255 }) {
+        require(parts.size <= 2) { "Enter valid IPv4 CIDR (e.g. 192.168.1.0/24)" }
+        val ipStr = parts[0].trim()
+        val prefix = if (parts.size == 2) {
+            val rawPrefix = parts[1].trim()
+            val parsed = rawPrefix.toIntOrNull()
+            require(parsed != null && parsed in 0..32) {
+                "CIDR prefix must be between 0 and 32"
+            }
+            parsed
+        } else {
+            24
+        }
+        val octetStrings = ipStr.split(".")
+        require(octetStrings.size == 4 && octetStrings.all { it.matches(Regex("^\\d{1,3}$")) }) {
             "Enter valid IPv4 CIDR (e.g. 192.168.1.0/24 or 10.0.0.1/16)"
+        }
+        val octets = octetStrings.map { it.toInt() }
+        require(octets.all { it in 0..255 }) {
+            "IPv4 octets must be between 0 and 255"
         }
         val ipLong = ((octets[0].toLong() shl 24) or
             (octets[1].toLong() shl 16) or
@@ -600,15 +624,19 @@ object NetworkToolsRunner {
         provider: String = "Cloudflare (1.1.1.1)"
     ): Result<List<DnsDohAnswer>> = withContext(Dispatchers.IO) {
         runCatching {
-            val clean = domain.trim().removePrefix("https://").removePrefix("http://").substringBefore("/")
-            require(clean.isNotBlank()) { "Enter a domain name" }
+            val clean = domain.trim().removePrefix("https://").removePrefix("http://").substringBefore("/").substringBefore("?")
+            require(clean.isNotBlank() && !clean.any { it.isWhitespace() }) { "Enter a valid domain name" }
+            val normalizedType = recordType.trim().uppercase(Locale.US)
+            val allowedTypes = setOf("A", "AAAA", "CNAME", "MX", "NS", "TXT", "SOA", "PTR", "CAA", "SRV", "DNSKEY")
+            require(normalizedType in allowedTypes) { "Unsupported DNS record type: $normalizedType" }
+            val encodedDomain = URLEncoder.encode(clean, "UTF-8")
             val endpoint = when {
                 provider.contains("Google", ignoreCase = true) ->
-                    "https://dns.google/resolve?name=$clean&type=$recordType"
+                    "https://dns.google/resolve?name=$encodedDomain&type=$normalizedType"
                 provider.contains("Quad9", ignoreCase = true) ->
-                    "https://dns.quad9.net:5053/dns-query?name=$clean&type=$recordType"
+                    "https://dns.quad9.net:5053/dns-query?name=$encodedDomain&type=$normalizedType"
                 else ->
-                    "https://cloudflare-dns.com/dns-query?name=$clean&type=$recordType"
+                    "https://cloudflare-dns.com/dns-query?name=$encodedDomain&type=$normalizedType"
             }
             val req = Request.Builder()
                 .url(endpoint)
@@ -625,7 +653,7 @@ object NetworkToolsRunner {
                         add(
                             DnsDohAnswer(
                                 name = item.optString("name", clean),
-                                type = recordType,
+                                type = normalizedType,
                                 ttl = item.optInt("TTL", 0),
                                 data = item.optString("data", "")
                             )

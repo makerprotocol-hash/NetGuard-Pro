@@ -3,6 +3,7 @@ package com.example.ui.screens
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -49,12 +50,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.model.ScanProfile
 import com.example.model.ScanReport
+import com.example.scanner.ThreatScoreCalculator
 import com.example.ui.AiReportUiState
 import com.example.ui.AppStrings
 import com.example.ui.components.AnimatedShieldStatusBadge
 import com.example.ui.components.MarkdownViewer
 import com.example.ui.components.RiskLevelBadge
 import com.example.ui.components.ThreatScoreGauge
+import com.example.ui.components.riskColorForScore
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.RiskCriticalRed
@@ -175,9 +178,26 @@ private fun OverviewTab(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val grade = ThreatScoreCalculator.securityGradeForScore(report.threatScore)
+                        val gradeColor = riskColorForScore(report.threatScore)
+                        Box(
+                            modifier = Modifier
+                                .background(gradeColor.copy(alpha = 0.16f), RoundedCornerShape(8.dp))
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                .testTag("security_grade_badge")
+                        ) {
+                            Text(
+                                text = "Grade $grade",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = gradeColor,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                         RiskLevelBadge(riskLevel = report.riskLevel)
-                        Spacer(Modifier.width(8.dp))
                         AnimatedShieldStatusBadge(threatScore = report.threatScore)
                     }
                     Text(

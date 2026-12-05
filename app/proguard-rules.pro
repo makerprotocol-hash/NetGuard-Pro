@@ -14,10 +14,12 @@
 }
 -keep @com.squareup.moshi.JsonClass class * { *; }
 
-# Strip debug logs in release builds
+# Strip debug, info, and warning logs in release builds
 -assumenosideeffects class android.util.Log {
     public static int d(...);
     public static int v(...);
+    public static int i(...);
+    public static int w(...);
 }
 
 # ZXing

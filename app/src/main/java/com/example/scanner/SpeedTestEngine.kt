@@ -4,9 +4,11 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.isActive
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -163,7 +165,7 @@ object SpeedTestEngine {
                     var downloaded = 0L
                     val maxDurationNs = TimeUnit.SECONDS.toNanos(8)
 
-                    while (true) {
+                    while (currentCoroutineContext().isActive) {
                         val read = stream.read(buf)
                         if (read <= 0) break
                         downloaded += read
@@ -174,6 +176,7 @@ object SpeedTestEngine {
                             val instantMbps = (windowBytes * 8.0) / (windowNs / 1_000_000_000.0) / 1_000_000.0
                             val elapsedNs = (nowNs - startNs).coerceAtLeast(1L)
                             val avgMbps = (downloaded * 8.0) / (elapsedNs / 1_000_000_000.0) / 1_000_000.0
+                            if (downCurve.size >= 60) downCurve.removeAt(0)
                             downCurve += instantMbps
                             val dlFrac = (downloaded.toFloat() / downBytesTarget.toFloat()).coerceIn(0f, 1f)
                             val timeFrac = (elapsedNs.toFloat() / maxDurationNs.toFloat()).coerceIn(0f, 1f)
@@ -253,12 +256,13 @@ object SpeedTestEngine {
                 val maxUpNs = TimeUnit.SECONDS.toNanos(6)
                 val chunk = ByteArray(32 * 1024) { (it and 0x7F).toByte() }
 
+                val job = currentCoroutineContext()[kotlinx.coroutines.Job]
                 val body = object : RequestBody() {
                     override fun contentType() = "application/octet-stream".toMediaType()
                     override fun writeTo(sink: BufferedSink) {
                         var lastSampleNs = System.nanoTime()
                         var windowSent = 0L
-                        while (sentBytes < upBytesTarget && (System.nanoTime() - startNs) < maxUpNs) {
+                        while ((job == null || job.isActive) && sentBytes < upBytesTarget && (System.nanoTime() - startNs) < maxUpNs) {
                             sink.write(chunk)
                             sink.flush()
                             sentBytes += chunk.size
@@ -266,6 +270,7 @@ object SpeedTestEngine {
                             val nowNs = System.nanoTime()
                             if (nowNs - lastSampleNs >= TimeUnit.MILLISECONDS.toNanos(250)) {
                                 val sec = (nowNs - lastSampleNs) / 1_000_000_000.0
+                                if (uploadCurve.size >= 60) uploadCurve.removeAt(0)
                                 uploadCurve += (windowSent * 8.0) / sec / 1_000_000.0
                                 windowSent = 0L
                                 lastSampleNs = nowNs

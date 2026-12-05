@@ -27,6 +27,13 @@ class ExternalIntelClient {
         .followRedirects(true)
         .build()
 
+    private fun sanitizeErrorMessage(raw: String?): String {
+        if (raw.isNullOrBlank()) return "Lookup failed"
+        return raw
+            .replace(Regex("(?i)key=[^&\\s]+"), "key=REDACTED")
+            .replace(Regex("(?i)(Bearer|Basic)\\s+[A-Za-z0-9._\\-+/=]+"), "$1 REDACTED")
+    }
+
     suspend fun resolveDnsOverHttps(target: String): DnsRecordsResult = withContext(Dispatchers.IO) {
         val cleanHost = target.trim().removePrefix("https://").removePrefix("http://")
             .substringBefore("/").substringBefore(":")
@@ -143,54 +150,54 @@ class ExternalIntelClient {
             val req = Request.Builder().url(url).build()
             client.newCall(req).execute().use { resp ->
                 val body = resp.body?.string().orEmpty()
-                if (!resp.isSuccessful) {
-                    return@runCatching ExternalIntelResult(
+                    if (!resp.isSuccessful) {
+                        return@runCatching ExternalIntelResult(
+                            provider = "Shodan",
+                            ip = ip,
+                            openPorts = emptyList(),
+                            vulns = emptyList(),
+                            tags = emptyList(),
+                            org = "",
+                            lastSeen = "",
+                            reportUrl = reportUrl,
+                            error = "HTTP ${resp.code}: ${sanitizeErrorMessage(body.take(120))}"
+                        )
+                    }
+                    val json = JSONObject(body)
+                    val ports = json.optJSONArray("ports")?.let { arr ->
+                        (0 until arr.length()).map { arr.optInt(it) }
+                    } ?: emptyList()
+                    val vulns = json.optJSONArray("vulns")?.let { arr ->
+                        (0 until arr.length()).map { arr.optString(it) }
+                    } ?: emptyList()
+                    val tags = json.optJSONArray("tags")?.let { arr ->
+                        (0 until arr.length()).map { arr.optString(it) }
+                    } ?: emptyList()
+                    ExternalIntelResult(
                         provider = "Shodan",
                         ip = ip,
-                        openPorts = emptyList(),
-                        vulns = emptyList(),
-                        tags = emptyList(),
-                        org = "",
-                        lastSeen = "",
-                        reportUrl = reportUrl,
-                        error = "HTTP ${resp.code}: ${body.take(120)}"
+                        openPorts = ports,
+                        vulns = vulns,
+                        tags = tags,
+                        org = json.optString("org", json.optString("isp", "")),
+                        lastSeen = json.optString("last_update", ""),
+                        reportUrl = reportUrl
                     )
                 }
-                val json = JSONObject(body)
-                val ports = json.optJSONArray("ports")?.let { arr ->
-                    (0 until arr.length()).map { arr.optInt(it) }
-                } ?: emptyList()
-                val vulns = json.optJSONArray("vulns")?.let { arr ->
-                    (0 until arr.length()).map { arr.optString(it) }
-                } ?: emptyList()
-                val tags = json.optJSONArray("tags")?.let { arr ->
-                    (0 until arr.length()).map { arr.optString(it) }
-                } ?: emptyList()
+            }.getOrElse { e ->
                 ExternalIntelResult(
                     provider = "Shodan",
                     ip = ip,
-                    openPorts = ports,
-                    vulns = vulns,
-                    tags = tags,
-                    org = json.optString("org", json.optString("isp", "")),
-                    lastSeen = json.optString("last_update", ""),
-                    reportUrl = reportUrl
+                    openPorts = emptyList(),
+                    vulns = emptyList(),
+                    tags = emptyList(),
+                    org = "",
+                    lastSeen = "",
+                    reportUrl = reportUrl,
+                    error = sanitizeErrorMessage(e.localizedMessage)
                 )
             }
-        }.getOrElse { e ->
-            ExternalIntelResult(
-                provider = "Shodan",
-                ip = ip,
-                openPorts = emptyList(),
-                vulns = emptyList(),
-                tags = emptyList(),
-                org = "",
-                lastSeen = "",
-                reportUrl = reportUrl,
-                error = e.localizedMessage ?: "Shodan lookup failed"
-            )
         }
-    }
 
     suspend fun queryCensys(ip: String, apiKey: String): ExternalIntelResult = withContext(Dispatchers.IO) {
         val reportUrl = "https://search.censys.io/hosts/$ip"
@@ -230,7 +237,7 @@ class ExternalIntelClient {
                         org = "",
                         lastSeen = "",
                         reportUrl = reportUrl,
-                        error = "HTTP ${resp.code}: ${body.take(120)}"
+                        error = "HTTP ${resp.code}: ${sanitizeErrorMessage(body.take(120))}"
                     )
                 }
                 val result = JSONObject(body).optJSONObject("result") ?: JSONObject()
@@ -268,7 +275,7 @@ class ExternalIntelClient {
                 org = "",
                 lastSeen = "",
                 reportUrl = reportUrl,
-                error = e.localizedMessage ?: "Censys lookup failed"
+                error = sanitizeErrorMessage(e.localizedMessage)
             )
         }
     }

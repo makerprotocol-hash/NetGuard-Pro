@@ -374,7 +374,9 @@ class LocalNetworkModules(private val context: Context) {
                     if (!results.containsKey(key)) {
                         val port = location.substringAfter("://", "").substringAfter(":", "")
                             .substringBefore("/").toIntOrNull()
-                        val xmlMeta = if (location.startsWith("http", true)) fetchUpnpXmlSummary(location) else null
+                        val xmlMeta = if (location.startsWith("http://", true) || location.startsWith("https://", true)) {
+                            fetchUpnpXmlSummary(location, ip)
+                        } else null
                         results[key] = UpnpDeviceInfo(
                             friendlyName = xmlMeta?.first?.ifBlank { null }
                                 ?: server.substringBefore("/").ifBlank { "UPnP Node ($ip)" },
@@ -401,21 +403,40 @@ class LocalNetworkModules(private val context: Context) {
         results.values.toList()
     }
 
-    private fun fetchUpnpXmlSummary(locationUrl: String): Triple<String, String, String>? = runCatching {
+    private fun fetchUpnpXmlSummary(locationUrl: String, expectedSenderIp: String): Triple<String, String, String>? = runCatching {
         val url = java.net.URL(locationUrl)
+        val scheme = url.protocol.lowercase()
+        if (scheme != "http" && scheme != "https") return@runCatching null
+
+        val host = url.host.orEmpty()
+        if (host.isBlank()) return@runCatching null
+        val resolved = InetAddress.getByName(host)
+        val resolvedIp = resolved.hostAddress.orEmpty()
+        if (resolvedIp == "169.254.169.254" || resolved.isLoopbackAddress) return@runCatching null
+        if (!resolved.isSiteLocalAddress && !resolved.isLinkLocalAddress) return@runCatching null
+        if (expectedSenderIp.isNotBlank() && resolvedIp != expectedSenderIp) return@runCatching null
+
         val conn = (url.openConnection() as java.net.HttpURLConnection).apply {
             connectTimeout = 550
             readTimeout = 600
+            instanceFollowRedirects = false
             requestMethod = "GET"
         }
-        conn.inputStream.bufferedReader().use { reader ->
-            val xml = reader.readText().take(8192)
+        try {
+            if (conn.responseCode !in 200..299) return@runCatching null
+            val xml = conn.inputStream.bufferedReader().use { reader ->
+                val buf = CharArray(8192)
+                val read = reader.read(buf)
+                if (read > 0) String(buf, 0, read) else ""
+            }
             fun tag(name: String): String = Regex("<$name[^>]*>(.*?)</$name>", RegexOption.IGNORE_CASE)
                 .find(xml)?.groupValues?.getOrNull(1)?.trim().orEmpty()
             val friendly = tag("friendlyName")
             val model = listOf(tag("modelName"), tag("modelNumber")).filter { it.isNotBlank() }.distinct().joinToString(" ")
             val mfg = tag("manufacturer")
             if (friendly.isNotBlank() || model.isNotBlank() || mfg.isNotBlank()) Triple(friendly, model, mfg) else null
+        } finally {
+            conn.disconnect()
         }
     }.getOrNull()
 

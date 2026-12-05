@@ -45,13 +45,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
@@ -731,7 +737,14 @@ fun AiAnalysisTab(
 @Composable
 fun ExportTab(report: ScanReport) {
     val context = LocalContext.current
-    val shareUrl = remember(report.localId, report.cloudId) { ReportExporter.buildReportShareUrl(report) }
+    val scope = rememberCoroutineScope()
+    var redactSensitive by rememberSaveable { mutableStateOf(false) }
+    var isExporting by remember { mutableStateOf(false) }
+    var exportMessage by remember { mutableStateOf<String?>(null) }
+
+    val shareUrl = remember(report.localId, report.cloudId, redactSensitive) {
+        ReportExporter.buildReportShareUrl(report, redactSensitive)
+    }
     val qrBitmap = remember(shareUrl) { ReportExporter.generateQrCodeBitmap(shareUrl, 480) }
 
     Column(
@@ -742,22 +755,93 @@ fun ExportTab(report: ScanReport) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                    Text(
+                        text = "Privacy-Redacted Export (GitHub/Forum Safe)",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "Masks private LAN IPs, MAC addresses, and Wi-Fi SSIDs before exporting or sharing.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = redactSensitive,
+                    onCheckedChange = { redactSensitive = it },
+                    modifier = Modifier.testTag("redact_export_switch")
+                )
+            }
+        }
+
+        if (!exportMessage.isNullOrBlank()) {
+            Text(
+                text = exportMessage!!,
+                style = MaterialTheme.typography.labelMedium,
+                color = ElectricCyan,
+                modifier = Modifier.testTag("export_status_message")
+            )
+        }
+
         Button(
+            enabled = !isExporting,
             onClick = {
-                val pdf = ReportExporter.exportPdfFile(context, report)
-                ReportExporter.shareFile(context, pdf, "application/pdf", "Share Branded PDF Report")
+                scope.launch {
+                    isExporting = true
+                    exportMessage = null
+                    val fileResult = runCatching {
+                        withContext(Dispatchers.IO) {
+                            ReportExporter.exportPdfFile(context, report, redactSensitive)
+                        }
+                    }
+                    isExporting = false
+                    fileResult.onSuccess { pdf ->
+                        val shared = ReportExporter.shareFile(context, pdf, "application/pdf", "Share Branded PDF Report")
+                        exportMessage = if (shared) "PDF ready: ${pdf.name}" else "PDF saved to cache: ${pdf.name}"
+                    }.onFailure {
+                        exportMessage = "Failed to generate PDF report."
+                    }
+                }
             },
             modifier = Modifier.fillMaxWidth().height(52.dp).testTag("export_pdf_button")
         ) {
             Icon(Icons.Default.PictureAsPdf, contentDescription = null)
             Spacer(Modifier.width(8.dp))
-            Text("Export Multi-Page PDF Report")
+            Text(if (isExporting) "Generating Report..." else "Export Multi-Page PDF Report")
         }
 
         OutlinedButton(
+            enabled = !isExporting,
             onClick = {
-                val txt = ReportExporter.exportTextFile(context, report)
-                ReportExporter.shareFile(context, txt, "text/plain", "Share Plain-Text Report")
+                scope.launch {
+                    isExporting = true
+                    val fileResult = runCatching {
+                        withContext(Dispatchers.IO) {
+                            ReportExporter.exportTextFile(context, report, redactSensitive)
+                        }
+                    }
+                    isExporting = false
+                    fileResult.onSuccess { txt ->
+                        val shared = ReportExporter.shareFile(context, txt, "text/plain", "Share Plain-Text Report")
+                        exportMessage = if (shared) "Text report ready: ${txt.name}" else "Saved to cache: ${txt.name}"
+                    }.onFailure {
+                        exportMessage = "Failed to write text report."
+                    }
+                }
             },
             modifier = Modifier.fillMaxWidth().height(52.dp).testTag("export_txt_button")
         ) {
@@ -771,18 +855,46 @@ fun ExportTab(report: ScanReport) {
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             OutlinedButton(
+                enabled = !isExporting,
                 onClick = {
-                    val json = ReportExporter.exportJsonFile(context, report)
-                    ReportExporter.shareFile(context, json, "application/json", "Share Full JSON Telemetry")
+                    scope.launch {
+                        isExporting = true
+                        val fileResult = runCatching {
+                            withContext(Dispatchers.IO) {
+                                ReportExporter.exportJsonFile(context, report, redactSensitive)
+                            }
+                        }
+                        isExporting = false
+                        fileResult.onSuccess { json ->
+                            val shared = ReportExporter.shareFile(context, json, "application/json", "Share Full JSON Telemetry")
+                            exportMessage = if (shared) "JSON ready: ${json.name}" else "Saved to cache: ${json.name}"
+                        }.onFailure {
+                            exportMessage = "Failed to export JSON."
+                        }
+                    }
                 },
                 modifier = Modifier.weight(1f).height(50.dp).testTag("export_json_button")
             ) {
                 Text("Export JSON")
             }
             OutlinedButton(
+                enabled = !isExporting,
                 onClick = {
-                    val csv = ReportExporter.exportCsvFile(context, report)
-                    ReportExporter.shareFile(context, csv, "text/csv", "Share Ports CSV")
+                    scope.launch {
+                        isExporting = true
+                        val fileResult = runCatching {
+                            withContext(Dispatchers.IO) {
+                                ReportExporter.exportCsvFile(context, report, redactSensitive)
+                            }
+                        }
+                        isExporting = false
+                        fileResult.onSuccess { csv ->
+                            val shared = ReportExporter.shareFile(context, csv, "text/csv", "Share Ports CSV")
+                            exportMessage = if (shared) "CSV ready: ${csv.name}" else "Saved to cache: ${csv.name}"
+                        }.onFailure {
+                            exportMessage = "Failed to export CSV."
+                        }
+                    }
                 },
                 modifier = Modifier.weight(1f).height(50.dp).testTag("export_csv_button")
             ) {
@@ -791,9 +903,11 @@ fun ExportTab(report: ScanReport) {
         }
 
         OutlinedButton(
+            enabled = !isExporting,
             onClick = {
-                val summary = ReportExporter.buildPlainTextReport(report)
-                ReportExporter.sharePlainText(context, summary, "NetGuard Pro Audit: ${report.target}")
+                val summary = ReportExporter.buildPlainTextReport(report, redactSensitive)
+                val shared = ReportExporter.sharePlainText(context, summary, "NetGuard Pro Audit: ${report.target}")
+                if (!shared) exportMessage = "No share handler available on this device."
             },
             modifier = Modifier.fillMaxWidth().height(52.dp).testTag("share_summary_button")
         ) {
@@ -814,7 +928,7 @@ fun ExportTab(report: ScanReport) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("Report QR Link (Firebase Hosting)", style = MaterialTheme.typography.titleMedium)
+                    Text("Report QR Code (Offline Summary)", style = MaterialTheme.typography.titleMedium)
                     Image(
                         bitmap = qrBitmap.asImageBitmap(),
                         contentDescription = "QR code linking to scan report",

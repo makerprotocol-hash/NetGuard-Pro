@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8" standalone="no"?>
-<resources>
-    <string name="firestore_database_id" translatable="false">ai-studio-android-netguard-bf31fdb6-5f29-4b45-95cd-a6ed545fafa4</string>
-    <string name="recaptcha_site_key" translatable="false">6LfvMDIuAAAAACOOpSET2crDvm8zcGhX3KmbCaez</string>
-</resources>

@@ -11,6 +11,8 @@ import com.example.MainActivity
 import com.example.R
 import com.example.security.SecurePrefsManager
 import com.example.worker.ScheduledScanWorker
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
 
 class NetGuardWidgetProvider : AppWidgetProvider() {
 
@@ -23,8 +25,13 @@ class NetGuardWidgetProvider : AppWidgetProvider() {
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
         if (intent.action == ACTION_SCAN_NOW) {
-            ScheduledScanWorker.triggerOneTimeQuickScan(context)
-            refreshAll(context, scanningNow = true)
+            val signedIn = runCatching { Firebase.auth.currentUser != null }.getOrDefault(false)
+            if (signedIn) {
+                ScheduledScanWorker.triggerOneTimeQuickScan(context)
+                refreshAll(context, scanningNow = true)
+            } else {
+                refreshAll(context, scanningNow = false)
+            }
         }
     }
 
@@ -47,6 +54,7 @@ class NetGuardWidgetProvider : AppWidgetProvider() {
         ) {
             val prefs = SecurePrefsManager(context)
             val (target, score, risk) = prefs.getLastWidgetSummary()
+            val signedIn = runCatching { Firebase.auth.currentUser != null }.getOrDefault(false)
 
             val views = RemoteViews(context.packageName, R.layout.widget_netguard)
             views.setTextViewText(R.id.widget_target, "Target: $target")
@@ -56,7 +64,11 @@ class NetGuardWidgetProvider : AppWidgetProvider() {
             )
             views.setTextViewText(
                 R.id.widget_subtitle,
-                if (scanningNow) "Quick top-20 audit running..." else "Tap Scan Now for quick top-20 audit"
+                when {
+                    !signedIn -> "Sign in via app to scan"
+                    scanningNow -> "Quick top-20 audit running..."
+                    else -> "Tap Scan Now for quick top-20 audit"
+                }
             )
 
             val openIntent = Intent(context, MainActivity::class.java).apply {
@@ -67,12 +79,16 @@ class NetGuardWidgetProvider : AppWidgetProvider() {
             )
             views.setOnClickPendingIntent(R.id.widget_root, openPending)
 
-            val scanIntent = Intent(context, NetGuardWidgetProvider::class.java).apply {
-                action = ACTION_SCAN_NOW
+            val scanPending = if (signedIn) {
+                val scanIntent = Intent(context, NetGuardWidgetProvider::class.java).apply {
+                    action = ACTION_SCAN_NOW
+                }
+                PendingIntent.getBroadcast(
+                    context, 1, scanIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            } else {
+                openPending
             }
-            val scanPending = PendingIntent.getBroadcast(
-                context, 1, scanIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
             views.setOnClickPendingIntent(R.id.widget_scan_button, scanPending)
 
             appWidgetManager.updateAppWidget(appWidgetId, views)
