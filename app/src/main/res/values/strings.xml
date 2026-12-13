@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">NetGuard Pro</string>
-    <string name="app_attribution">made by makerprotocol-walid.benbouzid</string>
+    <string name="app_attribution">made by MakerProtocol</string>
     <string name="nav_home">Home</string>
     <string name="nav_history">History</string>
     <string name="nav_router">Router</string>

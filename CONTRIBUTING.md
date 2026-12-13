@@ -1,8 +1,8 @@
 # Contributing & Issue Guidelines
 
-Thank you for your interest in **NetGuard Pro** by **Walid Benbouzid (MakerProtocol)**.
+Thank you for your interest in **NetGuard Pro** by **MakerProtocol**.
 
-> **Proprietary License Reminder:** NetGuard Pro is **not** open-source software. All source code, assets, and compiled APKs remain the exclusive intellectual property of **Walid Benbouzid / MakerProtocol** under `LICENSE` (**All Rights Reserved**). Do not fork for redistribution, rebrand, or publish derivative APKs without explicit written permission from [makerprotocol@gmail.com](mailto:makerprotocol@gmail.com).
+> **Proprietary License Reminder:** NetGuard Pro is **not** open-source software. All source code, assets, and compiled APKs remain the exclusive intellectual property of **MakerProtocol** under `LICENSE` (**All Rights Reserved**). Do not fork for redistribution, rebrand, or publish derivative APKs without explicit written permission from [makerprotocol@gmail.com](mailto:makerprotocol@gmail.com).
 
 ---
 

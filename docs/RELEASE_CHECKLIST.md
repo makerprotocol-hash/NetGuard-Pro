@@ -1,6 +1,6 @@
 # NetGuard Pro — Release Engineering Checklist
 
-**Maintainer:** Walid Benbouzid (**MakerProtocol**) &bull; [makerprotocol@gmail.com](mailto:makerprotocol@gmail.com)
+**Maintainer:** **MakerProtocol** &bull; [makerprotocol@gmail.com](mailto:makerprotocol@gmail.com)
 
 ---
 

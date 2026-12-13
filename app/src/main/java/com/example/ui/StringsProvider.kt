@@ -41,7 +41,7 @@ data class AppStrings(
 fun stringsFor(language: AppLanguage): AppStrings = when (language) {
     AppLanguage.ENGLISH -> AppStrings(
         appTitle = "NetGuard Pro",
-        attribution = "made by makerprotocol-walid.benbouzid",
+        attribution = "made by MakerProtocol",
         navHome = "Home",
         navRouter = "Router",
         navHistory = "History",
@@ -76,7 +76,7 @@ fun stringsFor(language: AppLanguage): AppStrings = when (language) {
     )
     AppLanguage.SPANISH -> AppStrings(
         appTitle = "NetGuard Pro",
-        attribution = "made by makerprotocol-walid.benbouzid",
+        attribution = "made by MakerProtocol",
         navHome = "Inicio",
         navRouter = "Router",
         navHistory = "Historial",

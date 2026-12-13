@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Professional Native Android Network Security, LAN Reconnaissance &amp; Topology Scanner</strong><br/>
-  Built and made by <strong>MakerProtocol</strong> — <strong>Walid Benbouzid</strong> &bull;
+  Built and made by <strong>MakerProtocol</strong> &bull;
   <a href="mailto:makerprotocol@gmail.com">makerprotocol@gmail.com</a>
 </p>
 
@@ -130,7 +130,7 @@ To keep private project credentials out of public version control, `.gitignore` 
 
 ## Author &amp; Credits
 
-- **Creator / Lead Developer:** Walid Benbouzid (**MakerProtocol**)
+- **Creator / Organization:** **MakerProtocol**
 - **Brand:** MakerProtocol
 - **Contact Email:** [makerprotocol@gmail.com](mailto:makerprotocol@gmail.com)
 
@@ -138,14 +138,14 @@ To keep private project credentials out of public version control, `.gitignore` 
 
 ## Legal Notice, Copyright &amp; Anti-Theft Protection
 
-> **Copyright &copy; 2026 Walid Benbouzid (MakerProtocol). All Rights Reserved.**
+> **Copyright &copy; 2026 MakerProtocol. All Rights Reserved.**
 
-This software (**NetGuard Pro**), including without limitation all Kotlin/Java source code, Jetpack Compose UI designs, custom vector/canvas graphics, banner artwork, OUI &amp; CVE databases, architecture, documentation, and compiled APK binaries (`NetGuardPro.apk`), is the **exclusive intellectual property of Walid Benbouzid / MakerProtocol (`makerprotocol@gmail.com`)**.
+This software (**NetGuard Pro**), including without limitation all Kotlin/Java source code, Jetpack Compose UI designs, custom vector/canvas graphics, banner artwork, OUI &amp; CVE databases, architecture, documentation, and compiled APK binaries (`NetGuardPro.apk`), is the **exclusive intellectual property of MakerProtocol (`makerprotocol@gmail.com`)**.
 
 **Strictly Prohibited Without Prior Written Permission:**
 1. **No Unauthorized Copying or Cloning:** You may **not** copy, clone, fork for redistribution, mirror, or publish this repository or application under your own or another name.
 2. **No Rebranding or Resale:** You may **not** remove or alter author attribution, copyright notices, or branding, nor repackage, re-upload, sell, sublicense, or monetize NetGuard Pro on Google Play or any third-party store.
-3. **No Reverse Engineering or Derivative Distribution:** Decompiling, disassembling, extracting proprietary assets, or distributing modified APKs or source derivatives without an explicit signed license from **Walid Benbouzid (MakerProtocol)** is strictly forbidden.
+3. **No Reverse Engineering or Derivative Distribution:** Decompiling, disassembling, extracting proprietary assets, or distributing modified APKs or source derivatives without an explicit signed license from **MakerProtocol** is strictly forbidden.
 
 To request licensing, commercial partnerships, or authorized usage rights, contact **[makerprotocol@gmail.com](mailto:makerprotocol@gmail.com)**. Unauthorized use or theft of this codebase or APK will be pursued under applicable copyright and intellectual property laws.
 

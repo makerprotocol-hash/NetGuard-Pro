@@ -56,7 +56,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   - Upgraded subnet detection via `ConnectivityManager.getLinkProperties()` to accurately derive local IPv4 prefixes and gateway routes across Wi-Fi, tethering, and VPN-less interfaces.
   - Improved ICMP ping RTT and TTL parsing and tightened concurrent scanner process cleanup to prevent leaked native ping processes.
 - **MakerProtocol Attribution & Licensing:**
-  - Standardized branding, author attribution (**Walid Benbouzid / MakerProtocol**), contact (`makerprotocol@gmail.com`), and proprietary license terms across `README.md`, `LICENSE`, and in-app strings.
+  - Standardized branding, author attribution (**MakerProtocol**), contact (`makerprotocol@gmail.com`), and proprietary license terms across `README.md`, `LICENSE`, and in-app strings.
 
 ### Fixed
 - Fixed background scan failures caused by missing `ACCESS_BACKGROUND_LOCATION` and Android Doze throttling.

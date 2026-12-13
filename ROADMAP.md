@@ -1,6 +1,6 @@
 # NetGuard Pro — Product Roadmap & Milestones
 
-**Maintainer:** Walid Benbouzid (**MakerProtocol**) &bull; [makerprotocol@gmail.com](mailto:makerprotocol@gmail.com)  
+**Maintainer:** **MakerProtocol** &bull; [makerprotocol@gmail.com](mailto:makerprotocol@gmail.com)  
 **Repository:** `https://github.com/makerprotocol-hash/NetGuard-Pro`  
 **Current Release:** `v1.2.0` (`versionCode = 3`)
 

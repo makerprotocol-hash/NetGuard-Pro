@@ -84,7 +84,7 @@ fun SplashScreen(
             )
             Spacer(Modifier.height(28.dp))
             Text(
-                text = "made by makerprotocol-walid.benbouzid",
+                text = "made by MakerProtocol",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

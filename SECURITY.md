@@ -1,7 +1,7 @@
 # Security Policy
 
 **Project:** NetGuard Pro (`com.aistudio.netguardpro.xkqmpz`)  
-**Maintainer:** Walid Benbouzid (**MakerProtocol**)  
+**Maintainer:** **MakerProtocol**  
 **Security Contact:** [makerprotocol@gmail.com](mailto:makerprotocol@gmail.com)
 
 ---

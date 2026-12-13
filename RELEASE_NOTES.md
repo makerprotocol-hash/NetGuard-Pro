@@ -2,7 +2,7 @@
 
 **Release Tag:** `v1.2.0` (`versionCode = 3`)  
 **Release Date:** 2026-12-05  
-**Author / Owner:** Walid Benbouzid (**MakerProtocol**) &bull; [makerprotocol@gmail.com](mailto:makerprotocol@gmail.com)  
+**Author / Owner:** **MakerProtocol** &bull; [makerprotocol@gmail.com](mailto:makerprotocol@gmail.com)  
 **Package ID:** `com.aistudio.netguardpro.xkqmpz`  
 **Android Support:** Android 8.0+ (`minSdk 26`, `targetSdk 36`)
 
@@ -55,5 +55,5 @@ sha256sum -c "the apk ready/SHA256SUMS.txt"
 ---
 
 ## License & Intellectual Property
-Copyright &copy; 2026 **Walid Benbouzid (MakerProtocol)**. All Rights Reserved.  
+Copyright &copy; 2026 **MakerProtocol**. All Rights Reserved.  
 See `LICENSE` and `README.md` for full proprietary terms and anti-theft protections.

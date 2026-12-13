@@ -156,7 +156,7 @@ object ReportExporter {
         return buildString {
             appendLine("====================================================")
             appendLine("            NETGUARD PRO SECURITY REPORT            ")
-            appendLine("        made by makerprotocol-walid.benbouzid       ")
+            appendLine("                made by MakerProtocol               ")
             appendLine("====================================================")
             if (redactSensitive) {
                 appendLine("Privacy Mode:   REDACTED (LAN IPs, MACs, SSID masked)")
@@ -298,7 +298,7 @@ object ReportExporter {
                 margin, 68f, subtitlePaint
             )
             val modeTag = if (redactSensitive) "  |  REDACTED" else ""
-            canvas.drawText("made by makerprotocol-walid.benbouzid$modeTag", margin, 88f, subtitlePaint)
+            canvas.drawText("made by MakerProtocol$modeTag", margin, 88f, subtitlePaint)
 
             val scoreColor = when {
                 effective.threatScore <= 30 -> Color.rgb(46, 160, 67)
