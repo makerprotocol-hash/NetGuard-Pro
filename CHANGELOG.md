@@ -6,6 +6,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ---
 
+## [1.3.0] - 2026-12-13
+
+### Added
+- **Autonomous WorkManager Watchdog System (`ScheduledScanWorker`, `AuditDriftAnalyzer`):**
+  - Constraint-aware periodic background auditing (`6h`, `12h`, `24h`, `Weekly`) with `ExistingPeriodicWorkPolicy.UPDATE`, `NetworkType.UNMETERED` / `CONNECTED`, battery/charging constraints, `BackoffPolicy.EXPONENTIAL`, unique work tags, and startup schedule synchronization.
+  - Pure baseline drift comparison (`AuditDriftAnalyzer.compareWithPrevious`) detecting rogue/new LAN devices, newly opened TCP ports, new CVEs, and threat score deltas, plus persisted `ScheduledAuditTelemetry`, manual one-time Watchdog triggers, and live `WorkInfo` UI telemetry.
+- **Executive Security Dashboard (`DashboardWidgets.kt` + `HomeScreen.kt`):**
+  - Animated `A+`–`F` Security Posture Hero gauge, responsive 4-card KPI grid (Threat Score + trend delta, LAN Nodes, Exposure Surface, Live WorkManager Watchdog dock), and Canvas-drawn **Risk Posture Timeline** sparkline.
+- **New Custom Branding & Animated GitHub Assets:**
+  - Redesigned adaptive launcher icon (`netguard_logo_v2`) pinned to `#09152D`, upgraded `SplashScreen` sonar halo, and created animated SVG GitHub banner (`docs/netguard_pro_banner.svg`).
+- **Expanded Verification (`WorkManagerSchedulerTest`):**
+  - Added `androidx-work-testing` unit/integration tests for WorkManager constraints, periodic intervals, policy updates, cancellation, one-time triggers, and drift detection, plus Compose UI tests for the new Dashboard & Watchdog settings.
+
+### Fixed
+- **Target URL & Port Stripping (`NetworkScannerEngine.normalizeScanTarget`):** Stripped `:port` and path segments cleanly before DNS/SSL/HTTP/DoH calls while appending explicit target ports to the scan list.
+- **User-Scoped Scheduled Baseline Lookup:** Switched `ScheduledScanWorker` from unscoped `getLatestScan()` to `getLatestScanForUser(uid)` with capped retry attempts.
+- **UI & Localization Hygiene:** Fixed `HomeScreen` `initialTarget` sync, made `RouterDevicesScreen` `LazyColumn` device keys collision-safe, and added missing Spanish strings in `values-es/strings.xml`.
+
 ## [1.2.0] - 2026-12-05
 
 ### Added

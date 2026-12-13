@@ -21,6 +21,10 @@ import com.example.model.ScanJsonSerializer
 import com.example.model.ScanProfile
 import com.example.model.ScanReport
 import com.example.model.ScannerSettings
+import com.example.model.ScheduledAuditTelemetry
+import com.example.model.ScheduledWorkStatusUi
+import androidx.work.WorkManager
+import kotlinx.coroutines.flow.flowOf
 import com.example.scanner.NetworkScannerEngine
 import com.example.scanner.ScanServiceCoordinator
 import com.example.security.RootAccessManager
@@ -135,6 +139,57 @@ class MainViewModel(
     private val _diffResult = MutableStateFlow<ScanDiffResult?>(null)
     val diffResult: StateFlow<ScanDiffResult?> = _diffResult.asStateFlow()
 
+    private val _telemetryTick = MutableStateFlow(prefsManager.loadScheduledAuditTelemetry())
+
+    val scheduledWorkStatus: StateFlow<ScheduledWorkStatusUi> = runCatching {
+        combine(
+            _settings,
+            WorkManager.getInstance(appContext).getWorkInfosByTagFlow(ScheduledScanWorker.TAG_WORK_ROOT),
+            _telemetryTick
+        ) { cfg, infos, telemetry ->
+            val (stateLabel, isRunning, nextRunMs) = ScheduledScanWorker.mapPrimaryWorkStateLabel(infos, cfg.scheduledScansEnabled)
+            val attemptCount = infos.maxOfOrNull { it.runAttemptCount } ?: 0
+            val freshTelemetry = prefsManager.loadScheduledAuditTelemetry().let {
+                if (it.lastRunTimestampMillis >= telemetry.lastRunTimestampMillis) it else telemetry
+            }
+            ScheduledWorkStatusUi(
+                enabled = cfg.scheduledScansEnabled,
+                intervalHours = cfg.scheduledIntervalHours,
+                workerStateLabel = stateLabel,
+                isRunningNow = isRunning,
+                nextRunMillis = nextRunMs,
+                runAttemptCount = attemptCount,
+                telemetry = freshTelemetry
+            )
+        }.catch { error ->
+            if (error is CancellationException) throw error
+            emit(
+                ScheduledWorkStatusUi(
+                    enabled = _settings.value.scheduledScansEnabled,
+                    intervalHours = _settings.value.scheduledIntervalHours,
+                    telemetry = prefsManager.loadScheduledAuditTelemetry()
+                )
+            )
+        }
+    }.getOrElse {
+        flowOf(
+            ScheduledWorkStatusUi(
+                enabled = _settings.value.scheduledScansEnabled,
+                intervalHours = _settings.value.scheduledIntervalHours,
+                telemetry = prefsManager.loadScheduledAuditTelemetry()
+            )
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = ScheduledWorkStatusUi(
+            enabled = _settings.value.scheduledScansEnabled,
+            intervalHours = _settings.value.scheduledIntervalHours,
+            workerStateLabel = if (_settings.value.scheduledScansEnabled) "ARMED" else "DISABLED",
+            telemetry = prefsManager.loadScheduledAuditTelemetry()
+        )
+    )
+
     private var activeAiJob: Job? = null
     private var lastHandledCompletedId: String? = null
 
@@ -188,6 +243,7 @@ class MainViewModel(
             if (_settings.value.useRootMode) {
                 _rootProbe.value = RootAccessManager.probeRootAccess()
             }
+            ScheduledScanWorker.syncSchedule(appContext, _settings.value)
         }
     }
 
@@ -388,13 +444,32 @@ class MainViewModel(
         val previous = _settings.value
         _settings.value = newSettings
         prefsManager.saveSettings(newSettings)
-        if (previous.scheduledScansEnabled != newSettings.scheduledScansEnabled ||
-            previous.scheduledIntervalHours != newSettings.scheduledIntervalHours
-        ) {
-            ScheduledScanWorker.schedulePeriodic(
-                appContext,
-                newSettings.scheduledScansEnabled,
-                newSettings.scheduledIntervalHours
+        val scheduleChanged = previous.scheduledScansEnabled != newSettings.scheduledScansEnabled ||
+            previous.scheduledIntervalHours != newSettings.scheduledIntervalHours ||
+            previous.scheduledProfile != newSettings.scheduledProfile ||
+            previous.scheduledWifiOnly != newSettings.scheduledWifiOnly ||
+            previous.scheduledBatteryNotLow != newSettings.scheduledBatteryNotLow ||
+            previous.scheduledRequiresCharging != newSettings.scheduledRequiresCharging ||
+            previous.scheduledAlertOnNewDevice != newSettings.scheduledAlertOnNewDevice ||
+            previous.lastTarget != newSettings.lastTarget
+        if (scheduleChanged) {
+            ScheduledScanWorker.schedulePeriodic(appContext, newSettings)
+        }
+    }
+
+    fun runScheduledAuditNow() {
+        val current = _settings.value
+        runCatching {
+            ScheduledScanWorker.triggerOneTimeQuickScan(appContext, current)
+            _telemetryTick.value = prefsManager.loadScheduledAuditTelemetry()
+            _events.tryEmit(
+                ScannerUiEvent.ToastMessage(
+                    "Background watchdog queued (${current.scheduledProfile.label} on ${current.lastTarget.ifBlank { "192.168.1.1" }})"
+                )
+            )
+        }.onFailure { err ->
+            _events.tryEmit(
+                ScannerUiEvent.ToastMessage("Failed to queue WorkManager audit: ${err.localizedMessage ?: "error"}")
             )
         }
     }

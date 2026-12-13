@@ -1,26 +1,31 @@
 <p align="center">
-  <img src="docs/netguard_pro_banner.jpg" alt="NetGuard Pro — Network Security & Topology Scanner" width="100%" />
+  <img src="docs/netguard_pro_banner.svg" alt="NetGuard Pro — Autonomous Network Security, LAN Reconnaissance &amp; WorkManager Auditing" width="100%" />
 </p>
 
 <h1 align="center">NetGuard Pro</h1>
 
 <p align="center">
-  <strong>Professional Native Android Network Security, LAN Reconnaissance &amp; Topology Scanner</strong><br/>
+  <img src="https://readme-typing-svg.demolab.com?font=JetBrains+Mono&weight=600&size=16&duration=3200&pause=1100&color=00E5FF&center=true&vCenter=true&width=760&lines=Autonomous+WorkManager+LAN+Watchdog+%26+Drift+Alerts;16-Module+Security+Auditor+%2B+Executive+SOC+Dashboard;Engineered+by+MakerProtocol+%E2%80%A2+Kotlin+%2B+Jetpack+Compose" alt="NetGuard Pro Animated Telemetry" />
+</p>
+
+<p align="center">
+  <strong>Professional Native Android Network Security, Autonomous Watchdog &amp; Topology Scanner</strong><br/>
   Built and made by <strong>MakerProtocol</strong> &bull;
   <a href="mailto:makerprotocol@gmail.com">makerprotocol@gmail.com</a>
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Release-v1.2.0-7C4DFF?style=for-the-badge" alt="Release v1.2.0" />
+  <img src="https://img.shields.io/badge/Release-v1.3.0-7C4DFF?style=for-the-badge" alt="Release v1.3.0" />
   <img src="https://img.shields.io/badge/Platform-Android%20(APK)-00E5FF?style=for-the-badge" alt="Platform Android" />
   <img src="https://img.shields.io/badge/Language-Kotlin%20%2B%20Compose-1E88E5?style=for-the-badge" alt="Kotlin and Compose" />
+  <img src="https://img.shields.io/badge/WorkManager-Watchdog%20Active-00C853?style=for-the-badge" alt="WorkManager Watchdog" />
   <img src="https://img.shields.io/badge/Min%20SDK-26%20%7C%20Target%20SDK-36-00C853?style=for-the-badge" alt="SDK Support" />
   <img src="https://img.shields.io/badge/License-All%20Rights%20Reserved-D50000?style=for-the-badge" alt="Proprietary License" />
 </p>
 
 <p align="center">
   <a href="https://github.com/makerprotocol-hash/NetGuard-Pro/raw/HEAD/the%20apk%20ready/NetGuardPro.apk">
-    <img src="https://img.shields.io/badge/DOWNLOAD%20APK-v1.2.0%20(NetGuardPro.apk)-00C853?style=for-the-badge&logo=android&logoColor=white" alt="Download NetGuard Pro v1.2.0 APK" />
+    <img src="https://img.shields.io/badge/DOWNLOAD%20APK-v1.3.0%20(NetGuardPro.apk)-00C853?style=for-the-badge&logo=android&logoColor=white" alt="Download NetGuard Pro v1.3.0 APK" />
   </a>
   &nbsp;
   <a href="https://github.com/makerprotocol-hash/NetGuard-Pro/raw/HEAD/the%20apk%20ready/SHA256SUMS.txt">
@@ -58,15 +63,20 @@
 - **NetGuard Pro AI Vulnerability Analyst &amp; Privacy-Redacted Reporting**
   - Generates structured remediation reports via Firebase AI Logic + App Check, shows an `A+`–`F` Security Grade badge, supports scan history search, risk filters, delete confirmations, and side-by-side scan diffs, and exports **Multi-Page PDF**, **TXT**, **JSON**, **CSV**, and **Offline QR Share** payloads with one-tap **Privacy-Redacted Export** (masks RFC 1918 IPs, MACs, and SSIDs).
 
+- **Executive Security Operations Dashboard &amp; Live Risk Sparklines**
+  - Displays an animated `A+`–`F` Security Posture Gauge, 4 responsive KPI cards (**Threat Score &amp; Delta**, **LAN Nodes**, **Exposure Surface**, and **Live WorkManager Watchdog**), and a multi-audit **Risk Posture Timeline** sparkline above the real-time radar console.
+- **Autonomous WorkManager Watchdog &amp; Baseline Drift Alerts**
+  - Schedules constraint-aware recurring security audits (**6h / 12h / 24h / Weekly**) with **Unmetered Wi-Fi**, **Battery Not Low**, **Charging**, exponential retry backoff, user-scoped baseline comparison, and instant notifications when rogue LAN devices, newly opened TCP ports, or new CVEs appear.
+
 ---
 
-## Release &amp; Installable APK (`v1.2.0`)
+## Release &amp; Installable APK (`v1.3.0`)
 
-Click the button below to download the pre-built **v1.2.0** (`versionCode = 3`) APK directly:
+Click the button below to download the pre-built **v1.3.0** (`versionCode = 4`) APK directly:
 
 <p>
   <a href="https://github.com/makerprotocol-hash/NetGuard-Pro/raw/HEAD/the%20apk%20ready/NetGuardPro.apk">
-    <img src="https://img.shields.io/badge/Download%20NetGuardPro.apk-v1.2.0%20(Direct%20Download)-00C853?style=for-the-badge&logo=android&logoColor=white" alt="Download NetGuardPro.apk v1.2.0" />
+    <img src="https://img.shields.io/badge/Download%20NetGuardPro.apk-v1.3.0%20(Direct%20Download)-00C853?style=for-the-badge&logo=android&logoColor=white" alt="Download NetGuardPro.apk v1.3.0" />
   </a>
 </p>
 
@@ -83,7 +93,7 @@ Verify the APK checksum before installing:
 sha256sum -c "the apk ready/SHA256SUMS.txt"
 ```
 
-See [RELEASE_NOTES.md](RELEASE_NOTES.md) and [CHANGELOG.md](CHANGELOG.md) for everything included in `v1.2.0`.
+See [RELEASE_NOTES.md](RELEASE_NOTES.md) and [CHANGELOG.md](CHANGELOG.md) for everything included in `v1.3.0`.
 
 ---
 
@@ -115,8 +125,8 @@ To keep private project credentials out of public version control, `.gitignore` 
 | :--- | :--- | :--- | :--- |
 | **M1** | `v1.0.0` | Completed | Core LAN/Topology, Port/CVE, SSL/DNS, Wi-Fi/BLE Radar &amp; AI Analyst |
 | **M2** | `v1.1.0` | Completed | Background location &amp; Doze permissions, non-synthetic telemetry, persistent map |
-| **M3** | `v1.2.0` | **Released** | Security hardening, public-repo sanitization, Privacy-Redacted Export, Security Grades, History filters &amp; automated tests |
-| **M4** | `v1.3.0` | Planned | Scheduled WorkManager watchdog baselines, rogue-device alerts &amp; port-drift diffs |
+| **M3** | `v1.2.0` | Completed | Security hardening, public-repo sanitization, Privacy-Redacted Export, Security Grades, History filters &amp; automated tests |
+| **M4** | `v1.3.0` | **Released** | Autonomous WorkManager watchdog audits, rogue-device &amp; port-drift alerts, executive SOC dashboard, risk sparklines &amp; custom cyber branding |
 | **M5** | `v1.4.0` | Planned | IPv6 neighbor discovery, SNMP/mDNS tree, TLS/SSH fingerprint tracking &amp; SARIF |
 | **M6** | `v2.0.0` | Future | Signed Play AAB track, encrypted team workspaces &amp; tablet split-pane |
 

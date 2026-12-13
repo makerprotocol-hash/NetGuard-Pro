@@ -133,23 +133,20 @@ class NetworkScannerEngine(
         safeStep(Unit) { ouiRepository.ensureInitialized() }
         val serviceMap = safeStep(emptyMap<Int, String>()) { seeder.getServiceMap() }
 
-        val cleanTarget = rawTarget.trim()
-            .removePrefix("https://")
-            .removePrefix("http://")
-            .substringBefore("/")
-            .ifBlank { settings.lastTarget.ifBlank { "192.168.1.1" } }
+        val parsedTarget = normalizeScanTarget(rawTarget, settings.lastTarget.ifBlank { "192.168.1.1" })
+        val cleanTarget = parsedTarget.host
+        val cidrOrHost = parsedTarget.cidr ?: cleanTarget
 
         onProgress(ScanProgressUpdate("Resolving target & sweeping LAN subnet...", 0.06f))
-        val normalizedRaw = rawTarget.trim().removePrefix("https://").removePrefix("http://")
         val targetIps = safeStep(listOf(cleanTarget)) {
-            expandTargetHosts(normalizedRaw, settings.modules.hostDiscovery, settings.maxSubnetHosts.coerceIn(64, 254))
+            expandTargetHosts(cidrOrHost, settings.modules.hostDiscovery, settings.maxSubnetHosts.coerceIn(64, 254))
         }
         val primaryIp = targetIps.firstOrNull() ?: runCatching {
             InetAddress.getByName(cleanTarget).hostAddress ?: cleanTarget
         }.getOrDefault(cleanTarget)
 
         // If user scans a single private/router IP (like 192.168.1.1), also sweep the active /24 LAN
-        // so all 5+ connected phones, laptops, TVs, and IoT devices are discovered automatically.
+        // so all connected phones, laptops, TVs, and IoT devices are discovered automatically.
         val sweepIps = if (targetIps.size <= 1 && settings.modules.hostDiscovery && isPrivateIpv4(primaryIp)) {
             val activeLan = safeStep(null) { NetworkToolsRunner.detectActiveLanSubnet(appContext) }
                 ?: "${primaryIp.substringBeforeLast(".")}.0/24"
@@ -202,13 +199,13 @@ class NetworkScannerEngine(
             h.copy(mac = resolvedMac, hostname = resolvedName)
         }
 
-        val scanIp = if (normalizedRaw.contains("/")) {
+        val scanIp = if (parsedTarget.cidr != null) {
             hosts.firstOrNull { it.ip.endsWith(".1") }?.ip ?: hosts.firstOrNull()?.ip ?: primaryIp
         } else {
             primaryIp
         }
 
-        val portsToScan = resolvePortList(profile, settings)
+        val portsToScan = (resolvePortList(profile, settings) + listOfNotNull(parsedTarget.explicitPort)).distinct()
         onProgress(ScanProgressUpdate("Scanning ${portsToScan.size} TCP ports on $scanIp...", 0.18f))
 
         val portResults = if (settings.modules.portScanner) {
@@ -264,7 +261,7 @@ class NetworkScannerEngine(
             val dnsDeferred = async {
                 safeStep(null) {
                     if (!settings.modules.dnsResolver) null
-                    else intelClient.resolveDnsOverHttps(cleanTarget.substringBefore("/"))
+                    else intelClient.resolveDnsOverHttps(cleanTarget)
                 }
             }
 
@@ -1395,5 +1392,32 @@ class NetworkScannerEngine(
         8080 -> "http-proxy"
         8443 -> "https-alt"
         else -> "tcp-$port"
+    }
+
+    data class NormalizedScanTarget(
+        val host: String,
+        val cidr: String? = null,
+        val explicitPort: Int? = null
+    )
+
+    companion object {
+        private val CIDR_REGEX = Regex("^\\d{1,3}(\\.\\d{1,3}){3}/\\d{1,2}$")
+
+        fun normalizeScanTarget(rawTarget: String, fallback: String = "192.168.1.1"): NormalizedScanTarget {
+            val trimmed = rawTarget.trim()
+            val noScheme = when {
+                trimmed.startsWith("https://", ignoreCase = true) -> trimmed.substring(8)
+                trimmed.startsWith("http://", ignoreCase = true) -> trimmed.substring(7)
+                else -> trimmed
+            }
+            if (CIDR_REGEX.matches(noScheme)) {
+                val ip = noScheme.substringBefore("/").ifBlank { fallback }
+                return NormalizedScanTarget(host = ip, cidr = noScheme, explicitPort = null)
+            }
+            val authority = noScheme.substringBefore("/")
+            val cleanHost = authority.substringBefore(":").ifBlank { fallback }
+            val portPart = authority.substringAfter(":", "").toIntOrNull()?.takeIf { it in 1..65535 }
+            return NormalizedScanTarget(host = cleanHost, cidr = null, explicitPort = portPart)
+        }
     }
 }

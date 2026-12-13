@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -523,7 +524,7 @@ fun RouterDevicesScreen(
                     }
                 }
             } else {
-                items(filteredDevices, key = { "${it.ip}|${it.mac}" }) { device ->
+                itemsIndexed(filteredDevices, key = { idx, it -> "${idx}_${it.ip}|${it.mac}" }) { _, device ->
                     ConnectedDeviceCard(
                         device = device,
                         nowMs = nowMs,

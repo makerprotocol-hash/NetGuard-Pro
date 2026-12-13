@@ -81,6 +81,7 @@ import com.example.scanner.NetworkScannerEngine
 import com.example.security.DeviceIntegrityChecker
 import com.example.security.SecurePrefsManager
 import com.example.security.configureAppCheck
+import com.example.ui.HistoryUiState
 import com.example.ui.MainViewModel
 import com.example.ui.ScanExecutionState
 import com.example.ui.ScannerUiEvent
@@ -222,6 +223,8 @@ private fun NetGuardAuthenticatedApp(
     val cveCount by vm.cveCount.collectAsStateWithLifecycle()
     val isSyncingCves by vm.isSyncingCves.collectAsStateWithLifecycle()
     val rootProbe by vm.rootProbe.collectAsStateWithLifecycle()
+    val scheduledWorkStatus by vm.scheduledWorkStatus.collectAsStateWithLifecycle()
+    val historyItems = (historyState as? HistoryUiState.Success)?.items.orEmpty()
     var requestedToolIndex by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(settings.themeMode, settings.language) {
@@ -424,12 +427,16 @@ private fun NetGuardAuthenticatedApp(
                                 lastReport = activeReport,
                                 integrityReport = integrityReport,
                                 useRootMode = settings.useRootMode,
+                                historyItems = historyItems,
+                                workStatus = scheduledWorkStatus,
                                 onEnableRootMode = { vm.setRootModeEnabled(true) },
                                 onOpenTool = { idx ->
                                     requestedToolIndex = idx
                                     navigateToDest(Routes.TOOLS)
                                 },
                                 onOpenRouter = { navigateToDest(Routes.ROUTER) },
+                                onRunWatchdogNow = { vm.runScheduledAuditNow() },
+                                onOpenWatchdogSettings = { navigateToDest(Routes.SETTINGS) },
                                 onStartScan = { target, profile -> vm.startScan(target, profile) },
                                 onStopScan = { vm.stopScan() },
                                 onViewResults = {
@@ -499,9 +506,11 @@ private fun NetGuardAuthenticatedApp(
                                 cveCount = cveCount,
                                 isSyncingCves = isSyncingCves,
                                 rootProbe = rootProbe,
+                                workStatus = scheduledWorkStatus,
                                 onUpdateSettings = { vm.updateSettings(it) },
                                 onSyncCveFeed = { vm.syncCveDatabase() },
-                                onToggleRootMode = { enabled -> vm.setRootModeEnabled(enabled) }
+                                onToggleRootMode = { enabled -> vm.setRootModeEnabled(enabled) },
+                                onRunScheduledAuditNow = { vm.runScheduledAuditNow() }
                             )
                         }
 

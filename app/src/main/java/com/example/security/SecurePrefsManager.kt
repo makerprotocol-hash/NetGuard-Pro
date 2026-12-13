@@ -6,7 +6,9 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import com.example.model.AppLanguage
 import com.example.model.ModuleFlags
+import com.example.model.ScanProfile
 import com.example.model.ScannerSettings
+import com.example.model.ScheduledAuditTelemetry
 import com.example.ui.theme.ThemeMode
 import java.security.KeyStore
 import javax.crypto.Cipher
@@ -103,6 +105,13 @@ class SecurePrefsManager(context: Context) {
             censysApiKey = getCensysApiKey(),
             scheduledScansEnabled = prefs.getBoolean(KEY_SCHEDULED_SCANS, false),
             scheduledIntervalHours = prefs.getInt(KEY_SCHEDULE_HOURS, 24),
+            scheduledProfile = ScanProfile.entries.firstOrNull {
+                it.name == prefs.getString(KEY_SCHEDULE_PROFILE, ScanProfile.QUICK.name)
+            } ?: ScanProfile.QUICK,
+            scheduledWifiOnly = prefs.getBoolean(KEY_SCHEDULE_WIFI_ONLY, true),
+            scheduledBatteryNotLow = prefs.getBoolean(KEY_SCHEDULE_BATTERY_NOT_LOW, true),
+            scheduledRequiresCharging = prefs.getBoolean(KEY_SCHEDULE_REQUIRES_CHARGING, false),
+            scheduledAlertOnNewDevice = prefs.getBoolean(KEY_SCHEDULE_ALERT_NEW_DEVICE, true),
             soundPingEnabled = prefs.getBoolean(KEY_SOUND_PING, false),
             hapticsEnabled = prefs.getBoolean(KEY_HAPTICS, true),
             autoRunAi = prefs.getBoolean(KEY_AUTO_RUN_AI, true),
@@ -148,6 +157,11 @@ class SecurePrefsManager(context: Context) {
             .putString(KEY_CUSTOM_PORTS, settings.customPorts.joinToString(","))
             .putBoolean(KEY_SCHEDULED_SCANS, settings.scheduledScansEnabled)
             .putInt(KEY_SCHEDULE_HOURS, settings.scheduledIntervalHours)
+            .putString(KEY_SCHEDULE_PROFILE, settings.scheduledProfile.name)
+            .putBoolean(KEY_SCHEDULE_WIFI_ONLY, settings.scheduledWifiOnly)
+            .putBoolean(KEY_SCHEDULE_BATTERY_NOT_LOW, settings.scheduledBatteryNotLow)
+            .putBoolean(KEY_SCHEDULE_REQUIRES_CHARGING, settings.scheduledRequiresCharging)
+            .putBoolean(KEY_SCHEDULE_ALERT_NEW_DEVICE, settings.scheduledAlertOnNewDevice)
             .putBoolean(KEY_SOUND_PING, settings.soundPingEnabled)
             .putBoolean(KEY_HAPTICS, settings.hapticsEnabled)
             .putBoolean(KEY_AUTO_RUN_AI, settings.autoRunAi)
@@ -195,6 +209,32 @@ class SecurePrefsManager(context: Context) {
         return Triple(target, score, risk)
     }
 
+    fun saveScheduledAuditTelemetry(telemetry: ScheduledAuditTelemetry) {
+        prefs.edit()
+            .putLong(KEY_TELEMETRY_LAST_RUN_MS, telemetry.lastRunTimestampMillis)
+            .putString(KEY_TELEMETRY_TARGET, telemetry.lastTarget)
+            .putString(KEY_TELEMETRY_PROFILE, telemetry.lastProfile)
+            .putString(KEY_TELEMETRY_STATUS, telemetry.lastStatus)
+            .putInt(KEY_TELEMETRY_SCORE, telemetry.lastThreatScore)
+            .putInt(KEY_TELEMETRY_DELTA, telemetry.scoreDelta)
+            .putInt(KEY_TELEMETRY_NEW_DEVS, telemetry.newDeviceCount)
+            .putInt(KEY_TELEMETRY_NEW_PORTS, telemetry.newOpenPortsCount)
+            .putString(KEY_TELEMETRY_SOURCE, telemetry.triggerSource)
+            .apply()
+    }
+
+    fun loadScheduledAuditTelemetry(): ScheduledAuditTelemetry = ScheduledAuditTelemetry(
+        lastRunTimestampMillis = prefs.getLong(KEY_TELEMETRY_LAST_RUN_MS, 0L),
+        lastTarget = prefs.getString(KEY_TELEMETRY_TARGET, "").orEmpty(),
+        lastProfile = prefs.getString(KEY_TELEMETRY_PROFILE, "").orEmpty(),
+        lastStatus = prefs.getString(KEY_TELEMETRY_STATUS, "IDLE").orEmpty(),
+        lastThreatScore = prefs.getInt(KEY_TELEMETRY_SCORE, -1),
+        scoreDelta = prefs.getInt(KEY_TELEMETRY_DELTA, 0),
+        newDeviceCount = prefs.getInt(KEY_TELEMETRY_NEW_DEVS, 0),
+        newOpenPortsCount = prefs.getInt(KEY_TELEMETRY_NEW_PORTS, 0),
+        triggerSource = prefs.getString(KEY_TELEMETRY_SOURCE, "").orEmpty()
+    )
+
     fun clearDevicePresenceCache() {
         appContext.getSharedPreferences("netguard_device_presence", Context.MODE_PRIVATE)
             .edit()
@@ -216,6 +256,20 @@ class SecurePrefsManager(context: Context) {
         const val KEY_CUSTOM_PORTS = "custom_ports"
         const val KEY_SCHEDULED_SCANS = "scheduled_scans"
         const val KEY_SCHEDULE_HOURS = "schedule_hours"
+        const val KEY_SCHEDULE_PROFILE = "schedule_profile"
+        const val KEY_SCHEDULE_WIFI_ONLY = "schedule_wifi_only"
+        const val KEY_SCHEDULE_BATTERY_NOT_LOW = "schedule_battery_not_low"
+        const val KEY_SCHEDULE_REQUIRES_CHARGING = "schedule_requires_charging"
+        const val KEY_SCHEDULE_ALERT_NEW_DEVICE = "schedule_alert_new_device"
+        const val KEY_TELEMETRY_LAST_RUN_MS = "wm_telemetry_last_run_ms"
+        const val KEY_TELEMETRY_TARGET = "wm_telemetry_target"
+        const val KEY_TELEMETRY_PROFILE = "wm_telemetry_profile"
+        const val KEY_TELEMETRY_STATUS = "wm_telemetry_status"
+        const val KEY_TELEMETRY_SCORE = "wm_telemetry_score"
+        const val KEY_TELEMETRY_DELTA = "wm_telemetry_delta"
+        const val KEY_TELEMETRY_NEW_DEVS = "wm_telemetry_new_devs"
+        const val KEY_TELEMETRY_NEW_PORTS = "wm_telemetry_new_ports"
+        const val KEY_TELEMETRY_SOURCE = "wm_telemetry_source"
         const val KEY_SOUND_PING = "sound_ping"
         const val KEY_HAPTICS = "haptics"
         const val KEY_AUTO_RUN_AI = "auto_run_ai"

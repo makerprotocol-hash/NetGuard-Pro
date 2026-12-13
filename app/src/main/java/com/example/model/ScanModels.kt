@@ -81,6 +81,11 @@ data class ScannerSettings(
     val censysApiKey: String = "",
     val scheduledScansEnabled: Boolean = false,
     val scheduledIntervalHours: Int = 24,
+    val scheduledProfile: ScanProfile = ScanProfile.QUICK,
+    val scheduledWifiOnly: Boolean = true,
+    val scheduledBatteryNotLow: Boolean = true,
+    val scheduledRequiresCharging: Boolean = false,
+    val scheduledAlertOnNewDevice: Boolean = true,
     val soundPingEnabled: Boolean = false,
     val hapticsEnabled: Boolean = true,
     val autoRunAi: Boolean = true,
@@ -96,6 +101,46 @@ data class ScannerSettings(
     val language: AppLanguage = AppLanguage.ENGLISH,
     val lastTarget: String = "192.168.1.1",
     val modules: ModuleFlags = ModuleFlags()
+)
+
+data class ScheduledAuditTelemetry(
+    val lastRunTimestampMillis: Long = 0L,
+    val lastTarget: String = "",
+    val lastProfile: String = "",
+    val lastStatus: String = "IDLE",
+    val lastThreatScore: Int = -1,
+    val scoreDelta: Int = 0,
+    val newDeviceCount: Int = 0,
+    val newOpenPortsCount: Int = 0,
+    val triggerSource: String = ""
+)
+
+data class AuditDriftSummary(
+    val hasBaseline: Boolean,
+    val scoreDelta: Int,
+    val newlyOpenedPorts: List<Int>,
+    val closedPorts: List<Int>,
+    val newDevices: List<ConnectedDeviceDetail>,
+    val newCves: List<String>,
+    val highRiskInitialFinding: Boolean = false
+) {
+    fun shouldNotify(alertOnNewDevice: Boolean): Boolean {
+        if (!hasBaseline) return highRiskInitialFinding
+        return scoreDelta > 0 ||
+            newlyOpenedPorts.isNotEmpty() ||
+            newCves.isNotEmpty() ||
+            (alertOnNewDevice && newDevices.isNotEmpty())
+    }
+}
+
+data class ScheduledWorkStatusUi(
+    val enabled: Boolean = false,
+    val intervalHours: Int = 24,
+    val workerStateLabel: String = "DISABLED",
+    val isRunningNow: Boolean = false,
+    val nextRunMillis: Long = 0L,
+    val runAttemptCount: Int = 0,
+    val telemetry: ScheduledAuditTelemetry = ScheduledAuditTelemetry()
 )
 
 data class DiscoveredHost(

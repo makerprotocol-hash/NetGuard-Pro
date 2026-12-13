@@ -91,13 +91,13 @@ fun AuthScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Image(
-                painter = painterResource(id = R.drawable.img_netguard_hero),
+                painter = painterResource(id = R.drawable.netguard_logo_v2_1797194177500),
                 contentDescription = "NetGuard Pro shield emblem",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
-                    .size(132.dp)
+                    .size(136.dp)
                     .clip(CircleShape)
-                    .border(2.dp, ElectricCyan.copy(alpha = 0.5f), CircleShape)
+                    .border(2.dp, ElectricCyan.copy(alpha = 0.65f), CircleShape)
             )
 
             Text(

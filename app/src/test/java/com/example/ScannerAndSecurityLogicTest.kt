@@ -20,6 +20,7 @@ import com.example.model.SslInfo
 import com.example.model.UpnpDeviceInfo
 import com.example.model.WifiFingerprint
 import com.example.scanner.DeviceClassifier
+import com.example.scanner.NetworkScannerEngine
 import com.example.scanner.NetworkToolsRunner
 import com.example.scanner.ThreatScoreCalculator
 import com.example.ui.screens.validateScanTarget
@@ -188,6 +189,24 @@ class ScannerAndSecurityLogicTest {
         assertNotNull(validateScanTarget("192.168.1.0/abc"))
         assertNotNull(validateScanTarget("300.168.1.1"))
         assertNotNull(validateScanTarget("bad host!"))
+    }
+
+    @Test
+    fun `scanner target normalizer strips URL scheme path and explicit port without breaking CIDR`() {
+        val urlWithPort = NetworkScannerEngine.normalizeScanTarget("https://example.com:8443/health")
+        assertEquals("example.com", urlWithPort.host)
+        assertNull(urlWithPort.cidr)
+        assertEquals(8443, urlWithPort.explicitPort)
+
+        val ipWithPort = NetworkScannerEngine.normalizeScanTarget("192.168.1.10:8080")
+        assertEquals("192.168.1.10", ipWithPort.host)
+        assertNull(ipWithPort.cidr)
+        assertEquals(8080, ipWithPort.explicitPort)
+
+        val cidr = NetworkScannerEngine.normalizeScanTarget("192.168.1.0/24")
+        assertEquals("192.168.1.0", cidr.host)
+        assertEquals("192.168.1.0/24", cidr.cidr)
+        assertNull(cidr.explicitPort)
     }
 
     @Test

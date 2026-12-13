@@ -77,7 +77,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.BuildConfig
 import com.example.auth.signOut
 import com.example.model.AppLanguage
+import com.example.model.ScanProfile
 import com.example.model.ScannerSettings
+import com.example.model.ScheduledWorkStatusUi
 import com.example.scanner.SpeedTestEngine
 import com.example.security.PermissionHelper
 import com.example.security.RootProbeResult
@@ -89,6 +91,9 @@ import com.example.ui.theme.RiskCriticalRed
 import com.example.ui.theme.RiskHighOrange
 import com.example.ui.theme.RiskLowGreen
 import com.example.ui.theme.ThemeMode
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -100,9 +105,11 @@ fun SettingsScreen(
     cveCount: Int,
     isSyncingCves: Boolean,
     rootProbe: RootProbeResult? = null,
+    workStatus: ScheduledWorkStatusUi = ScheduledWorkStatusUi(),
     onUpdateSettings: (ScannerSettings) -> Unit,
     onSyncCveFeed: () -> Unit,
     onToggleRootMode: (Boolean) -> Unit = {},
+    onRunScheduledAuditNow: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -761,27 +768,121 @@ fun SettingsScreen(
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "WorkManager Autonomous Watchdog",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        val telemetry = workStatus.telemetry
+                        val lastTxt = if (telemetry.lastRunTimestampMillis > 0L) {
+                            val fmt = remember { SimpleDateFormat("MMM d HH:mm", Locale.getDefault()) }
+                            "Last: ${fmt.format(Date(telemetry.lastRunTimestampMillis))} (${telemetry.lastStatus})"
+                        } else {
+                            "Automated background LAN & port drift audits"
+                        }
+                        Text(
+                            text = lastTxt,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Text(
+                        text = workStatus.workerStateLabel,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                        color = if (workStatus.enabled || workStatus.isRunningNow) RiskLowGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.testTag("watchdog_state_badge")
+                    )
+                }
+
                 ModuleSwitchRow(
                     label = "Scheduled Background Scans & Threat Alerts",
                     checked = settings.scheduledScansEnabled,
                     onCheckedChange = { enabled ->
                         onUpdateSettings(settings.copy(scheduledScansEnabled = enabled))
-                    }
+                    },
+                    switchTag = "scheduled_scans_switch"
                 )
 
                 if (settings.scheduledScansEnabled) {
+                    Text("Audit Frequency", style = MaterialTheme.typography.labelLarge)
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        listOf(12 to "Every 12h", 24 to "Every 24h", 168 to "Weekly").forEach { (hours, label) ->
+                        listOf(6 to "Every 6h", 12 to "Every 12h", 24 to "Every 24h", 168 to "Weekly").forEach { (hours, label) ->
                             FilterChip(
                                 selected = settings.scheduledIntervalHours == hours,
                                 onClick = { onUpdateSettings(settings.copy(scheduledIntervalHours = hours)) },
-                                label = { Text(label) }
+                                label = { Text(label) },
+                                modifier = Modifier.testTag("schedule_interval_${hours}h")
                             )
                         }
                     }
+
+                    Text("Scheduled Audit Profile", style = MaterialTheme.typography.labelLarge)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(
+                            ScanProfile.QUICK,
+                            ScanProfile.STANDARD,
+                            ScanProfile.ROUTER,
+                            ScanProfile.IOT_DEVICE
+                        ).forEach { profile ->
+                            FilterChip(
+                                selected = settings.scheduledProfile == profile,
+                                onClick = { onUpdateSettings(settings.copy(scheduledProfile = profile)) },
+                                label = { Text(profile.label) },
+                                modifier = Modifier.testTag("schedule_profile_${profile.name}")
+                            )
+                        }
+                    }
+
+                    ModuleSwitchRow(
+                        label = "Require Unmetered Wi-Fi Network",
+                        checked = settings.scheduledWifiOnly,
+                        onCheckedChange = { onUpdateSettings(settings.copy(scheduledWifiOnly = it)) },
+                        switchTag = "schedule_wifi_only_switch"
+                    )
+                    ModuleSwitchRow(
+                        label = "Skip When Battery Is Low",
+                        checked = settings.scheduledBatteryNotLow,
+                        onCheckedChange = { onUpdateSettings(settings.copy(scheduledBatteryNotLow = it)) },
+                        switchTag = "schedule_battery_switch"
+                    )
+                    ModuleSwitchRow(
+                        label = "Require Device Charging",
+                        checked = settings.scheduledRequiresCharging,
+                        onCheckedChange = { onUpdateSettings(settings.copy(scheduledRequiresCharging = it)) },
+                        switchTag = "schedule_charging_switch"
+                    )
+                    ModuleSwitchRow(
+                        label = "Alert on New / Rogue LAN Devices",
+                        checked = settings.scheduledAlertOnNewDevice,
+                        onCheckedChange = { onUpdateSettings(settings.copy(scheduledAlertOnNewDevice = it)) },
+                        switchTag = "schedule_new_device_switch"
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = onRunScheduledAuditNow,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("run_watchdog_now_button")
+                ) {
+                    Text("Run WorkManager Watchdog Now")
                 }
 
                 ModuleSwitchRow(
@@ -953,7 +1054,8 @@ private fun SettingsSectionCard(
 private fun ModuleSwitchRow(
     label: String,
     checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
+    onCheckedChange: (Boolean) -> Unit,
+    switchTag: String? = null
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -967,7 +1069,11 @@ private fun ModuleSwitchRow(
                 .weight(1f)
                 .padding(end = 12.dp)
         )
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = if (switchTag != null) Modifier.testTag(switchTag) else Modifier
+        )
     }
 }
 

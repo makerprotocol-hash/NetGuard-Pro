@@ -2,7 +2,7 @@
 
 **Maintainer:** **MakerProtocol** &bull; [makerprotocol@gmail.com](mailto:makerprotocol@gmail.com)  
 **Repository:** `https://github.com/makerprotocol-hash/NetGuard-Pro`  
-**Current Release:** `v1.2.0` (`versionCode = 3`)
+**Current Release:** `v1.3.0` (`versionCode = 4`)
 
 ---
 
@@ -12,8 +12,8 @@
 | :--- | :--- | :--- | :--- | :--- |
 | **M1: Core Reconnaissance Engine** | `v1.0.0` | Completed | Nov 2026 | Native Compose UI, Topology Map, Port/CVE/SSL/Wi-Fi/BLE scanners, AI Analyst, PDF/JSON exports |
 | **M2: Real-Telemetry & Permission Reliability** | `v1.1.0` | Completed | Nov 2026 | Progressive background location & Doze permissions, non-synthetic telemetry, persistent topology state, release governance |
-| **M3: Public Hardening, Privacy Exports & Tests** | `v1.2.0` | **Released** | Dec 2026 | Public GitHub secret sanitization, SSRF/CSV/deadlock fixes, Privacy-Redacted Exports, Security Grades, History filters, JUnit + Robolectric suite |
-| **M4: Continuous Watchdog & Baseline Diffs** | `v1.3.0` | Planned | Q1 2027 | Scheduled WorkManager LAN baselines, rogue-device push alerts, port drift diffs, historical uptime sparklines |
+| **M3: Public Hardening, Privacy Exports & Tests** | `v1.2.0` | Completed | Dec 2026 | Public GitHub secret sanitization, SSRF/CSV/deadlock fixes, Privacy-Redacted Exports, Security Grades, History filters, JUnit + Robolectric suite |
+| **M4: Autonomous WorkManager Watchdog & SOC Dashboard** | `v1.3.0` | **Released** | Dec 2026 | WorkManager recurring audits with constraints & exponential backoff, rogue-device & port-drift alerts, Executive Security Dashboard + sparklines, custom icon & animated banner |
 | **M5: IPv6, Deep Discovery & Enterprise Exports** | `v1.4.0` | Planned | Q2 2027 | Neighbor Discovery (IPv6 NDP), SNMPv2c/v3 read-only sysDescr polling, TLS/SSH fingerprint history, SARIF/Markdown audit exports |
 | **M6: Production Play Track & Team Workspace** | `v2.0.0` | Future | H2 2027 | Play Store signed AAB track, encrypted cloud multi-device sync, shared organization audit workspaces, Wear OS quick-status companion |
 
@@ -51,12 +51,12 @@
 
 ---
 
-### M4 — Continuous Watchdog & Baseline Diffs (`v1.3.0`) — Planned
-**Goal:** Turn scheduled LAN scans into continuous defensive monitoring with actionable alerts.
-- [ ] **Trusted Device Allowlist & Rogue Alerts:** Flag new unknown MAC addresses, MAC spoofing, or gateway BSSID changes via local notifications
-- [ ] **Automated Port-Drift Comparison:** Highlight newly opened or closed TCP ports automatically against the saved network baseline
-- [ ] **Router Gateway Health Timeline:** Track DNS latency, gateway RTT spikes, and UPnP state changes over 24h / 7d windows
-- [ ] **Continuous Watchdog Diff Tests:** Expand automated coverage for Watchdog baseline diff rules
+### M4 — Autonomous WorkManager Watchdog & SOC Dashboard (`v1.3.0`) — Released
+**Goal:** Turn scheduled LAN scans into continuous defensive monitoring with actionable alerts and an executive security command center.
+- [x] **WorkManager Recurring Scheduling & Constraints:** Configurable `6h`/`12h`/`24h`/`Weekly` schedules, audit profile selection, `NetworkType.UNMETERED` Wi-Fi gating, battery/charging constraints, exponential retry backoff, and live `WorkInfo` status telemetry
+- [x] **Rogue Device & Port-Drift Comparison:** User-scoped baseline analyzer (`AuditDriftAnalyzer`) flagging newly joined LAN hosts, newly opened TCP ports, new CVEs, and elevated threat scores
+- [x] **Executive Security Dashboard:** Animated `A+`–`F` posture gauge, 4 adaptive KPI cards, live WorkManager Watchdog control dock, and Canvas-drawn multi-scan Risk Posture Timeline sparkline
+- [x] **WorkManager & Dashboard Verification:** Added `androidx-work-testing` integration tests and Robolectric Compose dashboard tests
 
 ---
 

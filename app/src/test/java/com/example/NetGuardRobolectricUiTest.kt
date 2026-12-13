@@ -14,6 +14,8 @@ import com.example.model.AppLanguage
 import com.example.model.RiskLevel
 import com.example.model.ScanProfile
 import com.example.model.ScannerSettings
+import com.example.model.ScheduledAuditTelemetry
+import com.example.model.ScheduledWorkStatusUi
 import com.example.security.IntegrityReport
 import com.example.ui.AiReportUiState
 import com.example.ui.HistoryUiState
@@ -236,5 +238,140 @@ class NetGuardRobolectricUiTest {
         composeRule.onNodeWithText("NetGuard Pro v${BuildConfig.VERSION_NAME}", substring = false)
             .performScrollTo()
             .assertIsDisplayed()
+    }
+
+    @Test
+    fun `home dashboard renders executive hero, KPI cards, sparkline, and triggers watchdog actions`() {
+        var runWatchdogClicked = false
+        var tuneWatchdogClicked = false
+        val report = ScannerAndSecurityLogicTest.sampleScanReport().copy(threatScore = 24, riskLevel = RiskLevel.LOW)
+        val history = listOf(
+            ScanHistoryItem(
+                id = "h1",
+                target = "192.168.1.1",
+                profile = "Quick",
+                timestampMillis = 1_760_000_000_000L,
+                threatScore = 38,
+                riskLevel = RiskLevel.MEDIUM,
+                openPortsCount = 3,
+                summary = "Older scan",
+                rawJson = "{}",
+                aiReport = null,
+                syncedToCloud = true
+            ),
+            ScanHistoryItem(
+                id = "h2",
+                target = "192.168.1.1",
+                profile = "Standard",
+                timestampMillis = 1_760_010_000_000L,
+                threatScore = 24,
+                riskLevel = RiskLevel.LOW,
+                openPortsCount = 1,
+                summary = "Newer scan",
+                rawJson = "{}",
+                aiReport = null,
+                syncedToCloud = true
+            )
+        )
+        val workStatus = ScheduledWorkStatusUi(
+            enabled = true,
+            intervalHours = 12,
+            workerStateLabel = "ARMED",
+            isRunningNow = false,
+            telemetry = ScheduledAuditTelemetry(
+                lastRunTimestampMillis = 1_760_010_000_000L,
+                lastStatus = "COMPLETED"
+            )
+        )
+
+        composeRule.setContent {
+            NetGuardProTheme {
+                HomeScreen(
+                    strings = stringsFor(AppLanguage.ENGLISH),
+                    initialTarget = "192.168.1.1",
+                    scanState = ScanExecutionState.Idle,
+                    lastReport = report,
+                    integrityReport = IntegrityReport(isRooted = false, indicators = emptyList()),
+                    historyItems = history,
+                    workStatus = workStatus,
+                    onRunWatchdogNow = { runWatchdogClicked = true },
+                    onOpenWatchdogSettings = { tuneWatchdogClicked = true },
+                    onStartScan = { _, _ -> },
+                    onStopScan = {},
+                    onViewResults = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("executive_hero_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("kpi_threat_score_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("kpi_lan_nodes_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("kpi_exposure_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("dashboard_watchdog_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("risk_trend_sparkline_card").performScrollTo().assertIsDisplayed()
+
+        composeRule.onNodeWithTag("dashboard_run_watchdog_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("dashboard_tune_watchdog_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        assertTrue(runWatchdogClicked)
+        assertTrue(tuneWatchdogClicked)
+    }
+
+    @Test
+    fun `settings screen configures WorkManager watchdog intervals, profile, constraints, and triggers audit`() {
+        var updated = ScannerSettings(scheduledScansEnabled = false)
+        var manualRunTriggered = false
+
+        composeRule.setContent {
+            val state = androidx.compose.runtime.remember {
+                androidx.compose.runtime.mutableStateOf(updated)
+            }
+            NetGuardProTheme {
+                SettingsScreen(
+                    strings = stringsFor(AppLanguage.ENGLISH),
+                    settings = state.value,
+                    userEmail = "analyst@example.com",
+                    cveCount = 120,
+                    isSyncingCves = false,
+                    workStatus = ScheduledWorkStatusUi(
+                        enabled = state.value.scheduledScansEnabled,
+                        intervalHours = state.value.scheduledIntervalHours,
+                        workerStateLabel = if (state.value.scheduledScansEnabled) "ARMED" else "DISABLED"
+                    ),
+                    onUpdateSettings = {
+                        updated = it
+                        state.value = it
+                    },
+                    onSyncCveFeed = {},
+                    onRunScheduledAuditNow = { manualRunTriggered = true }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("scheduled_scans_switch").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertTrue(updated.scheduledScansEnabled)
+
+        composeRule.onNodeWithTag("run_watchdog_now_button").performScrollTo()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("schedule_interval_6h").performClick()
+        composeRule.waitForIdle()
+        assertEquals(6, updated.scheduledIntervalHours)
+
+        composeRule.onNodeWithTag("schedule_profile_ROUTER").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(ScanProfile.ROUTER, updated.scheduledProfile)
+
+        composeRule.onNodeWithTag("schedule_charging_switch").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertTrue(updated.scheduledRequiresCharging)
+
+        composeRule.onNodeWithTag("run_watchdog_now_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertTrue(manualRunTriggered)
     }
 }

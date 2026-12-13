@@ -82,13 +82,18 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.model.ScanProfile
 import com.example.model.ScanReport
+import com.example.model.ScheduledWorkStatusUi
 import com.example.scanner.NetworkToolsRunner
 import com.example.security.IntegrityReport
 import com.example.security.PermissionHelper
 import com.example.ui.AppStrings
 import com.example.ui.ScanExecutionState
+import com.example.ui.ScanHistoryItem
+import com.example.ui.components.DashboardKpiGrid
+import com.example.ui.components.ExecutiveSecurityHeroCard
 import com.example.ui.components.RadarCanvas
 import com.example.ui.components.RiskLevelBadge
+import com.example.ui.components.RiskTrendSparklineCard
 import com.example.ui.components.riskColorForScore
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.JetBrainsMonoFontFamily
@@ -137,9 +142,13 @@ fun HomeScreen(
     lastReport: ScanReport?,
     integrityReport: IntegrityReport,
     useRootMode: Boolean = false,
+    historyItems: List<ScanHistoryItem> = emptyList(),
+    workStatus: ScheduledWorkStatusUi = ScheduledWorkStatusUi(),
     onEnableRootMode: () -> Unit = {},
     onOpenTool: (Int) -> Unit = {},
     onOpenRouter: () -> Unit = {},
+    onRunWatchdogNow: () -> Unit = {},
+    onOpenWatchdogSettings: () -> Unit = {},
     onStartScan: (String, ScanProfile) -> Unit,
     onStopScan: () -> Unit,
     onViewResults: () -> Unit,
@@ -149,6 +158,12 @@ fun HomeScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     var targetInput by rememberSaveable { mutableStateOf(initialTarget.ifBlank { "192.168.1.1" }) }
     var targetError by rememberSaveable { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(initialTarget) {
+        if (targetError == null && initialTarget.isNotBlank() && targetInput != initialTarget) {
+            targetInput = initialTarget
+        }
+    }
     var selectedProfile by rememberSaveable { mutableStateOf(ScanProfile.STANDARD) }
     var dropdownExpanded by remember { mutableStateOf(false) }
     var dismissRootWarning by rememberSaveable { mutableStateOf(false) }
@@ -366,6 +381,27 @@ fun HomeScreen(
                     }
                 }
             }
+
+            // Executive Security Dashboard Hero & KPIs
+            ExecutiveSecurityHeroCard(
+                lastReport = lastReport,
+                scanState = scanState,
+                workStatus = workStatus,
+                useRootMode = useRootMode,
+                onViewResults = onViewResults
+            )
+
+            DashboardKpiGrid(
+                lastReport = lastReport,
+                historyItems = historyItems,
+                workStatus = workStatus,
+                onOpenRouter = onOpenRouter,
+                onViewResults = onViewResults,
+                onRunWatchdogNow = onRunWatchdogNow,
+                onOpenWatchdogSettings = onOpenWatchdogSettings
+            )
+
+            RiskTrendSparklineCard(historyItems = historyItems)
 
             // Radar Hero Card
             val animatedScanProgress by animateFloatAsState(

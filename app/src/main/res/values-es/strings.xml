@@ -11,4 +11,6 @@
     <string name="sign_in_google">Iniciar sesión con Google</string>
     <string name="notification_channel_name">Alertas de Seguridad</string>
     <string name="notification_channel_desc">Alertas cuando los escaneos programados detectan un aumento de riesgo</string>
+    <string name="scan_service_channel_name">Escáner de Red en Segundo Plano</string>
+    <string name="scan_service_channel_desc">Mantiene activo el escaneo de puertos y dispositivos LAN mientras NetGuard Pro está en segundo plano</string>
 </resources>
