@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/netguard_logo_v2_1797194177500"
+        android:drawable="@drawable/img_netguard_logo_1797458826724"
         android:gravity="center" />
 </layer-list>

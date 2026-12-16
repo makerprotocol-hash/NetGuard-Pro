@@ -1,5 +1,12 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -39,6 +46,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -54,6 +63,7 @@ import com.example.auth.attemptAutoSignIn
 import com.example.ui.AppStrings
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.RiskCriticalRed
+import com.example.ui.theme.RiskLowGreen
 
 @Composable
 fun AuthScreen(
@@ -90,15 +100,47 @@ fun AuthScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Image(
-                painter = painterResource(id = R.drawable.netguard_logo_v2_1797194177500),
-                contentDescription = "NetGuard Pro shield emblem",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .size(136.dp)
-                    .clip(CircleShape)
-                    .border(2.dp, ElectricCyan.copy(alpha = 0.65f), CircleShape)
+            val haloTransition = rememberInfiniteTransition(label = "auth_logo_halo")
+            val orbitDeg by haloTransition.animateFloat(
+                initialValue = 0f,
+                targetValue = 360f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 5000, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart
+                ),
+                label = "auth_orbit"
             )
+
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.size(156.dp)
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    drawArc(
+                        brush = Brush.sweepGradient(
+                            listOf(
+                                ElectricCyan.copy(alpha = 0f),
+                                ElectricCyan.copy(alpha = 0.85f),
+                                RiskLowGreen.copy(alpha = 0.85f),
+                                ElectricCyan.copy(alpha = 0f)
+                            )
+                        ),
+                        startAngle = orbitDeg,
+                        sweepAngle = 220f,
+                        useCenter = false,
+                        style = Stroke(width = 4.dp.toPx())
+                    )
+                }
+                Image(
+                    painter = painterResource(id = R.drawable.img_netguard_logo_1797458826724),
+                    contentDescription = "NetGuard Pro shield emblem",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(136.dp)
+                        .clip(CircleShape)
+                        .border(2.dp, ElectricCyan.copy(alpha = 0.7f), CircleShape)
+                )
+            }
 
             Text(
                 text = strings.signInTitle,

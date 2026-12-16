@@ -54,12 +54,21 @@ fun SplashScreen(
     val pulseTransition = rememberInfiniteTransition(label = "splash_sonar")
     val sonarRadius by pulseTransition.animateFloat(
         initialValue = 0.72f,
-        targetValue = 1.25f,
+        targetValue = 1.28f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1200, easing = LinearEasing),
+            animation = tween(durationMillis = 1350, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "sonar_r"
+    )
+    val sweepAngle by pulseTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2800, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "splash_sweep"
     )
 
     LaunchedEffect(Unit) {
@@ -85,29 +94,36 @@ fun SplashScreen(
         ) {
             Box(
                 contentAlignment = Alignment.Center,
-                modifier = Modifier.size(210.dp)
+                modifier = Modifier.size(220.dp)
             ) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
-                    val baseR = size.minDimension * 0.38f
+                    val baseR = size.minDimension * 0.39f
                     drawCircle(
-                        color = ElectricCyan.copy(alpha = (1.26f - sonarRadius).coerceIn(0f, 0.5f)),
+                        color = ElectricCyan.copy(alpha = (1.28f - sonarRadius).coerceIn(0f, 0.55f)),
                         radius = baseR * sonarRadius,
                         style = Stroke(width = 3f)
                     )
                     drawCircle(
-                        color = RiskLowGreen.copy(alpha = 0.25f),
-                        radius = baseR * 1.06f,
-                        style = Stroke(width = 1.5f)
+                        color = RiskLowGreen.copy(alpha = 0.3f),
+                        radius = baseR * 1.08f,
+                        style = Stroke(width = 1.6f)
+                    )
+                    drawArc(
+                        color = ElectricCyan.copy(alpha = 0.85f),
+                        startAngle = sweepAngle,
+                        sweepAngle = 72f,
+                        useCenter = false,
+                        style = Stroke(width = 4f)
                     )
                 }
                 Image(
-                    painter = painterResource(id = R.drawable.netguard_logo_v2_1797194177500),
+                    painter = painterResource(id = R.drawable.img_netguard_logo_1797458826724),
                     contentDescription = "NetGuard Pro emblem",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .size(164.dp)
                         .clip(CircleShape)
-                        .border(2.dp, ElectricCyan.copy(alpha = 0.55f), CircleShape)
+                        .border(2.dp, ElectricCyan.copy(alpha = 0.65f), CircleShape)
                 )
             }
             Spacer(Modifier.height(20.dp))

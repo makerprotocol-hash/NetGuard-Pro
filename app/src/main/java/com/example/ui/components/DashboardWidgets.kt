@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -106,153 +107,256 @@ fun ExecutiveSecurityHeroCard(
     val gateway = lastReport?.wifiFingerprint?.gatewayIp?.takeIf { it.isNotBlank() && it != "0.0.0.0" }
         ?: lastReport?.routerAudit?.gatewayIp?.takeIf { it.isNotBlank() }
 
+    val bannerAnim = rememberInfiniteTransition(label = "hero_banner_anim")
+    val beamProgress by bannerAnim.animateFloat(
+        initialValue = -0.25f,
+        targetValue = 1.25f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 4200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "beam_progress"
+    )
+    val crestOrbit by bannerAnim.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 6000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "crest_orbit"
+    )
+    val livePulse by bannerAnim.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1000),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "hero_live_pulse"
+    )
+
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         shape = RoundedCornerShape(22.dp),
         modifier = modifier
             .fillMaxWidth()
             .border(
-                width = 1.2.dp,
+                width = 1.4.dp,
                 brush = Brush.linearGradient(
                     colors = listOf(
-                        ElectricCyan.copy(alpha = 0.65f),
-                        RiskLowGreen.copy(alpha = 0.45f)
+                        ElectricCyan.copy(alpha = 0.78f),
+                        RiskLowGreen.copy(alpha = 0.55f),
+                        ElectricCyan.copy(alpha = 0.45f)
                     )
                 ),
                 shape = RoundedCornerShape(22.dp)
             )
             .testTag("executive_hero_card")
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(
-                    Brush.verticalGradient(
+        Box(modifier = Modifier.fillMaxWidth()) {
+            // Hero Banner Backdrop Artwork
+            Image(
+                painter = painterResource(id = R.drawable.img_hero_banner_1797458826340),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                alpha = 0.34f,
+                modifier = Modifier.matchParentSize()
+            )
+            // Scrim & Animated Telemetry Beam Overlay
+            Canvas(modifier = Modifier.matchParentSize()) {
+                drawRect(
+                    brush = Brush.horizontalGradient(
                         colors = listOf(
-                            ElectricCyan.copy(alpha = 0.08f),
-                            Color.Transparent
+                            Color(0xD9060B16),
+                            Color(0xAD091426),
+                            Color(0xD9060B16)
                         )
                     )
                 )
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                val beamX = size.width * beamProgress
+                val beamWidth = size.width * 0.28f
+                drawRect(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            ElectricCyan.copy(alpha = 0.14f),
+                            RiskLowGreen.copy(alpha = 0.10f),
+                            Color.Transparent
+                        ),
+                        startX = beamX - beamWidth / 2f,
+                        endX = beamX + beamWidth / 2f
+                    )
+                )
+                // Animated top telemetry conduit line + traveling packet node
+                val lineY = 3.dp.toPx()
+                drawLine(
+                    color = ElectricCyan.copy(alpha = 0.28f),
+                    start = Offset(0f, lineY),
+                    end = Offset(size.width, lineY),
+                    strokeWidth = 2.dp.toPx()
+                )
+                val dotX = (size.width * beamProgress).coerceIn(0f, size.width)
+                drawCircle(
+                    color = ElectricCyan.copy(alpha = 0.9f),
+                    radius = 3.5.dp.toPx(),
+                    center = Offset(dotX, lineY)
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.netguard_logo_v2_1797194177500),
-                        contentDescription = "NetGuard Pro Shield",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .border(1.5.dp, ElectricCyan.copy(alpha = 0.6f), CircleShape)
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Column {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.size(58.dp)
                         ) {
-                            Text(
-                                text = "SECURITY COMMAND",
-                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
-                                color = ElectricCyan,
-                                fontWeight = FontWeight.Bold
-                            )
-                            if (useRootMode) {
-                                Text(
-                                    text = "ROOT",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
-                                    color = RiskLowGreen,
-                                    modifier = Modifier
-                                        .background(RiskLowGreen.copy(alpha = 0.14f), RoundedCornerShape(6.dp))
-                                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                drawArc(
+                                    brush = Brush.sweepGradient(
+                                        listOf(
+                                            Color.Transparent,
+                                            ElectricCyan,
+                                            RiskLowGreen,
+                                            Color.Transparent
+                                        )
+                                    ),
+                                    startAngle = crestOrbit,
+                                    sweepAngle = 190f,
+                                    useCenter = false,
+                                    style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
                                 )
                             }
+                            Image(
+                                painter = painterResource(id = R.drawable.img_netguard_logo_1797458826724),
+                                contentDescription = "NetGuard Pro Shield",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .border(1.5.dp, ElectricCyan.copy(alpha = 0.7f), CircleShape)
+                            )
                         }
-                        Text(
-                            text = when {
-                                isScanning -> "Live Scan Active"
-                                lastReport != null -> "Target: ${lastReport.target}"
-                                else -> "Ready for First Audit"
-                            },
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = buildString {
-                                if (!ssid.isNullOrBlank()) append("Wi-Fi: $ssid")
-                                if (!gateway.isNullOrBlank()) {
-                                    if (isNotEmpty()) append(" • ")
-                                    append("GW $gateway")
-                                }
-                                if (isEmpty()) {
-                                    append(
-                                        if (workStatus.enabled) "Watchdog armed (${workStatus.intervalHours}h)"
-                                        else "16-module scanner & AI analyst ready"
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .background(
+                                            color = (if (isScanning) ElectricCyan else RiskLowGreen).copy(alpha = livePulse),
+                                            shape = CircleShape
+                                        )
+                                )
+                                Text(
+                                    text = "NETGUARD PRO • SOC",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                                    color = ElectricCyan,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                if (useRootMode) {
+                                    Text(
+                                        text = "ROOT",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                                        color = RiskLowGreen,
+                                        modifier = Modifier
+                                            .background(RiskLowGreen.copy(alpha = 0.16f), RoundedCornerShape(6.dp))
+                                            .padding(horizontal = 5.dp, vertical = 1.dp)
                                     )
                                 }
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                            }
+                            Text(
+                                text = when {
+                                    isScanning -> "Live Scan Active"
+                                    lastReport != null -> "Target: ${lastReport.target}"
+                                    else -> "Ready for First Audit"
+                                },
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = buildString {
+                                    if (!ssid.isNullOrBlank()) append("Wi-Fi: $ssid")
+                                    if (!gateway.isNullOrBlank()) {
+                                        if (isNotEmpty()) append(" • ")
+                                        append("GW $gateway")
+                                    }
+                                    if (isEmpty()) {
+                                        append(
+                                            if (workStatus.enabled) "Watchdog armed (${workStatus.intervalHours}h)"
+                                            else "16-module scanner & AI analyst ready"
+                                        )
+                                    }
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFFB7C9E2),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
-                }
 
-                // Animated Security Grade Gauge
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(72.dp)
-                        .clickable(enabled = lastReport != null) { onViewResults() }
-                ) {
-                    val trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        val strokeW = 7.dp.toPx()
-                        val pad = strokeW / 2f
-                        drawArc(
-                            color = trackColor,
-                            startAngle = -90f,
-                            sweepAngle = 360f,
-                            useCenter = false,
-                            topLeft = Offset(pad, pad),
-                            size = Size(size.width - strokeW, size.height - strokeW),
-                            style = Stroke(width = strokeW, cap = StrokeCap.Round)
-                        )
-                        drawArc(
-                            color = gaugeColor,
-                            startAngle = -90f,
-                            sweepAngle = animatedGauge * 360f,
-                            useCenter = false,
-                            topLeft = Offset(pad, pad),
-                            size = Size(size.width - strokeW, size.height - strokeW),
-                            style = Stroke(width = strokeW, cap = StrokeCap.Round)
-                        )
-                    }
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = grade,
-                            style = MaterialTheme.typography.titleLarge.copy(fontFamily = JetBrainsMonoFontFamily),
-                            color = gaugeColor,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                        Text(
-                            text = if (score != null) "$score/100" else "SCORE",
-                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    // Animated Security Grade Gauge
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(72.dp)
+                            .clickable(enabled = lastReport != null) { onViewResults() }
+                    ) {
+                        val trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val strokeW = 7.dp.toPx()
+                            val pad = strokeW / 2f
+                            drawArc(
+                                color = trackColor,
+                                startAngle = -90f,
+                                sweepAngle = 360f,
+                                useCenter = false,
+                                topLeft = Offset(pad, pad),
+                                size = Size(size.width - strokeW, size.height - strokeW),
+                                style = Stroke(width = strokeW, cap = StrokeCap.Round)
+                            )
+                            drawArc(
+                                color = gaugeColor,
+                                startAngle = -90f,
+                                sweepAngle = animatedGauge * 360f,
+                                useCenter = false,
+                                topLeft = Offset(pad, pad),
+                                size = Size(size.width - strokeW, size.height - strokeW),
+                                style = Stroke(width = strokeW, cap = StrokeCap.Round)
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = grade,
+                                style = MaterialTheme.typography.titleLarge.copy(fontFamily = JetBrainsMonoFontFamily),
+                                color = gaugeColor,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Text(
+                                text = if (score != null) "$score/100" else "SCORE",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                                color = Color(0xFFB7C9E2)
+                            )
+                        }
                     }
                 }
             }
