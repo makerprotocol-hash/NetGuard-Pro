@@ -72,6 +72,8 @@ fun ResultsScreen(
     onRegenerateAi: (String?) -> Unit,
     onBack: () -> Unit,
     onScanTarget: (String, ScanProfile) -> Unit = { _, _ -> },
+    usingPersonalGeminiKey: Boolean = false,
+    onConfigureAiKey: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     BackHandler { onBack() }
@@ -138,7 +140,14 @@ fun ResultsScreen(
                 4 -> HttpHeadersTab(report = report)
                 5 -> DnsTab(report = report)
                 6 -> LocalNetworkTab(report = report)
-                7 -> AiAnalysisTab(strings = strings, report = report, aiState = aiState, onRegenerate = onRegenerateAi)
+                7 -> AiAnalysisTab(
+                    strings = strings,
+                    report = report,
+                    aiState = aiState,
+                    onRegenerate = onRegenerateAi,
+                    usingPersonalGeminiKey = usingPersonalGeminiKey,
+                    onConfigureAiKey = onConfigureAiKey
+                )
                 8 -> ExportTab(report = report)
             }
         }

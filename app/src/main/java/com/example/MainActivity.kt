@@ -224,6 +224,7 @@ private fun NetGuardAuthenticatedApp(
     val isSyncingCves by vm.isSyncingCves.collectAsStateWithLifecycle()
     val rootProbe by vm.rootProbe.collectAsStateWithLifecycle()
     val scheduledWorkStatus by vm.scheduledWorkStatus.collectAsStateWithLifecycle()
+    val geminiKeyVerification by vm.geminiKeyVerification.collectAsStateWithLifecycle()
     val historyItems = (historyState as? HistoryUiState.Success)?.items.orEmpty()
     var requestedToolIndex by remember { mutableIntStateOf(0) }
 
@@ -507,10 +508,12 @@ private fun NetGuardAuthenticatedApp(
                                 isSyncingCves = isSyncingCves,
                                 rootProbe = rootProbe,
                                 workStatus = scheduledWorkStatus,
+                                geminiKeyVerification = geminiKeyVerification,
                                 onUpdateSettings = { vm.updateSettings(it) },
                                 onSyncCveFeed = { vm.syncCveDatabase() },
                                 onToggleRootMode = { enabled -> vm.setRootModeEnabled(enabled) },
-                                onRunScheduledAuditNow = { vm.runScheduledAuditNow() }
+                                onRunScheduledAuditNow = { vm.runScheduledAuditNow() },
+                                onSaveAndVerifyGeminiKey = { key, model -> vm.verifyAndSaveGeminiKey(key, model) }
                             )
                         }
 
@@ -523,7 +526,12 @@ private fun NetGuardAuthenticatedApp(
                                     aiState = aiState,
                                     onRegenerateAi = { angle -> vm.generateAiReport(report, angle) },
                                     onBack = { navController.popBackStack() },
-                                    onScanTarget = { target, profile -> vm.startScan(target, profile, navigateToResults = true) }
+                                    onScanTarget = { target, profile -> vm.startScan(target, profile, navigateToResults = true) },
+                                    usingPersonalGeminiKey = settings.userGeminiApiKey.isNotBlank(),
+                                    onConfigureAiKey = {
+                                        navController.popBackStack()
+                                        navigateToDest(Routes.SETTINGS)
+                                    }
                                 )
                             } else {
                                 LaunchedEffect(Unit) {

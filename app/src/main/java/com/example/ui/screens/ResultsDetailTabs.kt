@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Refresh
@@ -637,7 +638,9 @@ fun AiAnalysisTab(
     strings: AppStrings,
     report: ScanReport,
     aiState: AiReportUiState,
-    onRegenerate: (String?) -> Unit
+    onRegenerate: (String?) -> Unit,
+    usingPersonalGeminiKey: Boolean = false,
+    onConfigureAiKey: () -> Unit = {}
 ) {
     val clipboard = LocalClipboardManager.current
     val currentText = when (aiState) {
@@ -651,6 +654,37 @@ fun AiAnalysisTab(
             .fillMaxSize()
             .padding(16.dp)
     ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = if (usingPersonalGeminiKey) {
+                    "Engine: Personal Gemini Key"
+                } else {
+                    "Engine: Built-in Firebase AI"
+                },
+                style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFontFamily),
+                color = if (usingPersonalGeminiKey) RiskLowGreen else ElectricCyan,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.testTag("ai_engine_indicator")
+            )
+            TextButton(
+                onClick = onConfigureAiKey,
+                modifier = Modifier.testTag("ai_engine_settings_button")
+            ) {
+                Icon(Icons.Default.Key, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(if (usingPersonalGeminiKey) "Manage Key" else "Use Own Key")
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -717,14 +751,25 @@ fun AiAnalysisTab(
                         colors = CardDefaults.cardColors(containerColor = RiskCriticalRed.copy(alpha = 0.14f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text("AI Analysis Error", color = RiskCriticalRed, fontWeight = FontWeight.Bold)
                             Text(aiState.message, style = MaterialTheme.typography.bodySmall)
-                            Button(
-                                onClick = { onRegenerate(null) },
-                                modifier = Modifier.testTag("retry_ai_button")
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text("Retry NetGuard Pro AI Analysis")
+                                Button(
+                                    onClick = { onRegenerate(null) },
+                                    modifier = Modifier.testTag("retry_ai_button")
+                                ) {
+                                    Text("Retry")
+                                }
+                                OutlinedButton(
+                                    onClick = onConfigureAiKey,
+                                    modifier = Modifier.testTag("configure_gemini_key_button")
+                                ) {
+                                    Text("Configure Own Gemini Key")
+                                }
                             }
                         }
                     }

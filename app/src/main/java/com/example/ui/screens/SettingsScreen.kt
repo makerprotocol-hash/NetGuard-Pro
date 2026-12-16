@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.border
@@ -32,6 +34,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.SettingsEthernet
 import androidx.compose.material.icons.filled.UploadFile
@@ -85,6 +88,7 @@ import com.example.security.PermissionHelper
 import com.example.security.RootProbeResult
 import com.example.security.SecurePrefsManager
 import com.example.ui.AppStrings
+import com.example.ui.GeminiKeyVerificationState
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.RiskCriticalRed
@@ -106,10 +110,19 @@ fun SettingsScreen(
     isSyncingCves: Boolean,
     rootProbe: RootProbeResult? = null,
     workStatus: ScheduledWorkStatusUi = ScheduledWorkStatusUi(),
+    geminiKeyVerification: GeminiKeyVerificationState = GeminiKeyVerificationState.Idle,
     onUpdateSettings: (ScannerSettings) -> Unit,
     onSyncCveFeed: () -> Unit,
     onToggleRootMode: (Boolean) -> Unit = {},
     onRunScheduledAuditNow: () -> Unit = {},
+    onSaveAndVerifyGeminiKey: (String, String) -> Unit = { key, model ->
+        onUpdateSettings(
+            settings.copy(
+                userGeminiApiKey = key.trim(),
+                userGeminiModel = model.trim().ifBlank { "AUTO" }
+            )
+        )
+    },
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -145,8 +158,11 @@ fun SettingsScreen(
     var csvInputText by remember { mutableStateOf("") }
     var shodanKey by remember(settings.shodanApiKey) { mutableStateOf(settings.shodanApiKey) }
     var censysKey by remember(settings.censysApiKey) { mutableStateOf(settings.censysApiKey) }
+    var geminiKey by remember(settings.userGeminiApiKey) { mutableStateOf(settings.userGeminiApiKey) }
+    var geminiModel by remember(settings.userGeminiModel) { mutableStateOf(settings.userGeminiModel) }
     var showShodan by remember { mutableStateOf(false) }
     var showCensys by remember { mutableStateOf(false) }
+    var showGemini by remember { mutableStateOf(false) }
     var showPrivacyDialog by remember { mutableStateOf(false) }
 
     Box(
@@ -538,7 +554,14 @@ fun SettingsScreen(
                         Text("Clear Speed & Presence Cache")
                     }
                     OutlinedButton(onClick = {
-                        onUpdateSettings(ScannerSettings(shodanApiKey = settings.shodanApiKey, censysApiKey = settings.censysApiKey))
+                        onUpdateSettings(
+                            ScannerSettings(
+                                shodanApiKey = settings.shodanApiKey,
+                                censysApiKey = settings.censysApiKey,
+                                userGeminiApiKey = settings.userGeminiApiKey,
+                                userGeminiModel = settings.userGeminiModel
+                            )
+                        )
                     }) {
                         Text("Reset Defaults")
                     }
@@ -675,6 +698,136 @@ fun SettingsScreen(
                     if (idx < items.lastIndex) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     }
+                }
+            }
+
+            // Personal AI Engine (User's Own Gemini Key)
+            SettingsSectionCard(
+                title = "Personal AI Engine (Your Own Gemini Key)",
+                icon = Icons.Default.Psychology
+            ) {
+                val personalActive = settings.userGeminiApiKey.isNotBlank()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (personalActive) "ACTIVE: PERSONAL GEMINI KEY" else "ACTIVE: BUILT-IN FIREBASE AI",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                        color = if (personalActive) RiskLowGreen else ElectricCyan,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.testTag("gemini_engine_mode_badge")
+                    )
+                    TextButton(
+                        onClick = {
+                            runCatching {
+                                context.startActivity(
+                                    Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/apikey"))
+                                )
+                            }
+                        },
+                        modifier = Modifier.testTag("open_aistudio_apikey_button")
+                    ) {
+                        Text("Get Free Key")
+                    }
+                }
+                Text(
+                    text = "Each signed-in account can use its own Google AI Studio Gemini API key (encrypted per user with AndroidKeyStore AES-256-GCM). Leave blank to use built-in Firebase AI Logic.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = geminiKey,
+                    onValueChange = { geminiKey = it },
+                    label = { Text("Your Gemini API Key (optional)") },
+                    placeholder = { Text("AIza...") },
+                    singleLine = true,
+                    visualTransformation = if (showGemini) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        IconButton(onClick = { showGemini = !showGemini }) {
+                            Icon(
+                                imageVector = if (showGemini) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                contentDescription = "Toggle Gemini API key visibility"
+                            )
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("gemini_api_key_input")
+                )
+                OutlinedTextField(
+                    value = geminiModel,
+                    onValueChange = { geminiModel = it },
+                    label = { Text("Preferred Gemini Model (AUTO recommended)") },
+                    placeholder = { Text("AUTO") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("gemini_model_input")
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FilterChip(
+                        selected = geminiModel.equals("AUTO", ignoreCase = true) || geminiModel.isBlank(),
+                        onClick = { geminiModel = "AUTO" },
+                        label = { Text("AUTO (Best Flash)") }
+                    )
+                    Spacer(Modifier.weight(1f))
+                    OutlinedButton(
+                        onClick = {
+                            geminiKey = ""
+                            geminiModel = "AUTO"
+                            onSaveAndVerifyGeminiKey("", "AUTO")
+                        },
+                        enabled = geminiKey.isNotBlank() || personalActive,
+                        modifier = Modifier.testTag("clear_gemini_key_button")
+                    ) {
+                        Text("Clear")
+                    }
+                    Button(
+                        onClick = {
+                            onSaveAndVerifyGeminiKey(geminiKey.trim(), geminiModel.trim().ifBlank { "AUTO" })
+                        },
+                        enabled = geminiKeyVerification !is GeminiKeyVerificationState.Verifying,
+                        modifier = Modifier.testTag("save_gemini_key_button")
+                    ) {
+                        if (geminiKeyVerification is GeminiKeyVerificationState.Verifying) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(6.dp))
+                        }
+                        Text("Verify & Save")
+                    }
+                }
+                when (geminiKeyVerification) {
+                    is GeminiKeyVerificationState.Verified -> {
+                        Text(
+                            text = "Connected cleanly using ${geminiKeyVerification.resolvedModel}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = RiskLowGreen,
+                            modifier = Modifier.testTag("gemini_key_status_text")
+                        )
+                    }
+                    is GeminiKeyVerificationState.Cleared -> {
+                        Text(
+                            text = "Personal key cleared. Built-in Firebase AI Logic is active.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ElectricCyan,
+                            modifier = Modifier.testTag("gemini_key_status_text")
+                        )
+                    }
+                    is GeminiKeyVerificationState.Failed -> {
+                        Text(
+                            text = geminiKeyVerification.message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = RiskHighOrange,
+                            modifier = Modifier.testTag("gemini_key_status_text")
+                        )
+                    }
+                    else -> Unit
                 }
             }
 
@@ -1010,7 +1163,7 @@ fun SettingsScreen(
             title = { Text("Privacy Policy & Data Handling") },
             text = {
                 Text(
-                    text = "NetGuard Pro stores scan history locally in Room and syncs exclusively to your authenticated Firebase user collection protected by zero-trust Firestore Security Rules and Firebase App Check. Optional Shodan/Censys keys are encrypted at rest with hardware-backed AndroidKeyStore AES-256-GCM and are only transmitted directly to their respective API endpoints when enabled.",
+                    text = "NetGuard Pro stores scan history locally in Room and syncs exclusively to your authenticated Firebase user collection protected by zero-trust Firestore Security Rules and Firebase App Check. Optional personal Gemini, Shodan, and Censys keys are encrypted per user at rest with hardware-backed AndroidKeyStore AES-256-GCM and transmitted solely to their respective API endpoints.",
                     style = MaterialTheme.typography.bodySmall
                 )
             },

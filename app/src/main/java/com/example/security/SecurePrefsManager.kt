@@ -84,7 +84,28 @@ class SecurePrefsManager(context: Context) {
 
     fun getCensysApiKey(): String = decrypt(prefs.getString(KEY_CENSYS_ENC, null))
 
-    fun loadSettings(): ScannerSettings {
+    private fun geminiKeyPrefName(userId: String): String =
+        if (userId.isBlank()) KEY_GEMINI_ENC else "${KEY_GEMINI_ENC}_${userId.trim()}"
+
+    private fun geminiModelPrefName(userId: String): String =
+        if (userId.isBlank()) KEY_GEMINI_MODEL else "${KEY_GEMINI_MODEL}_${userId.trim()}"
+
+    fun saveUserGeminiApiKey(userId: String, key: String) {
+        prefs.edit().putString(geminiKeyPrefName(userId), encrypt(key.trim())).apply()
+    }
+
+    fun getUserGeminiApiKey(userId: String): String =
+        decrypt(prefs.getString(geminiKeyPrefName(userId), null))
+
+    fun saveUserGeminiModel(userId: String, model: String) {
+        val clean = model.trim().ifBlank { "AUTO" }
+        prefs.edit().putString(geminiModelPrefName(userId), clean).apply()
+    }
+
+    fun getUserGeminiModel(userId: String): String =
+        prefs.getString(geminiModelPrefName(userId), "AUTO")?.ifBlank { "AUTO" } ?: "AUTO"
+
+    fun loadSettings(userId: String = ""): ScannerSettings {
         val themeStr = prefs.getString(KEY_THEME, ThemeMode.DARK.name) ?: ThemeMode.DARK.name
         val langStr = prefs.getString(KEY_LANGUAGE, AppLanguage.ENGLISH.name) ?: AppLanguage.ENGLISH.name
         val customPortsStr = prefs.getString(KEY_CUSTOM_PORTS, "22,80,443,445,3306,3389,6379,8080,8443")
@@ -103,6 +124,8 @@ class SecurePrefsManager(context: Context) {
             customPorts = customPorts,
             shodanApiKey = getShodanApiKey(),
             censysApiKey = getCensysApiKey(),
+            userGeminiApiKey = getUserGeminiApiKey(userId),
+            userGeminiModel = getUserGeminiModel(userId),
             scheduledScansEnabled = prefs.getBoolean(KEY_SCHEDULED_SCANS, false),
             scheduledIntervalHours = prefs.getInt(KEY_SCHEDULE_HOURS, 24),
             scheduledProfile = ScanProfile.entries.firstOrNull {
@@ -146,9 +169,11 @@ class SecurePrefsManager(context: Context) {
         )
     }
 
-    fun saveSettings(settings: ScannerSettings) {
+    fun saveSettings(settings: ScannerSettings, userId: String = "") {
         saveShodanApiKey(settings.shodanApiKey)
         saveCensysApiKey(settings.censysApiKey)
+        saveUserGeminiApiKey(userId, settings.userGeminiApiKey)
+        saveUserGeminiModel(userId, settings.userGeminiModel)
         prefs.edit()
             .putInt(KEY_TIMEOUT_MS, settings.timeoutMs)
             .putInt(KEY_CONCURRENCY, settings.maxConcurrency)
@@ -249,6 +274,8 @@ class SecurePrefsManager(context: Context) {
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val KEY_SHODAN_ENC = "shodan_key_enc"
         const val KEY_CENSYS_ENC = "censys_key_enc"
+        const val KEY_GEMINI_ENC = "gemini_user_key_enc"
+        const val KEY_GEMINI_MODEL = "gemini_user_model"
         const val KEY_TIMEOUT_MS = "timeout_ms"
         const val KEY_CONCURRENCY = "max_concurrency"
         const val KEY_PORT_START = "port_start"

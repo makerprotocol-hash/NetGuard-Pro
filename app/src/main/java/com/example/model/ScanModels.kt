@@ -79,6 +79,8 @@ data class ScannerSettings(
     val customPorts: List<Int> = listOf(22, 80, 443, 445, 3306, 3389, 6379, 8080, 8443),
     val shodanApiKey: String = "",
     val censysApiKey: String = "",
+    val userGeminiApiKey: String = "",
+    val userGeminiModel: String = "AUTO",
     val scheduledScansEnabled: Boolean = false,
     val scheduledIntervalHours: Int = 24,
     val scheduledProfile: ScanProfile = ScanProfile.QUICK,

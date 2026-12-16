@@ -21,6 +21,7 @@ import com.example.ui.AiReportUiState
 import com.example.ui.HistoryUiState
 import com.example.ui.ScanExecutionState
 import com.example.ui.ScanHistoryItem
+import com.example.ui.screens.AiAnalysisTab
 import com.example.ui.screens.ExportTab
 import com.example.ui.screens.HistoryScreen
 import com.example.ui.screens.HomeScreen
@@ -373,5 +374,77 @@ class NetGuardRobolectricUiTest {
         composeRule.onNodeWithTag("run_watchdog_now_button").performScrollTo().performClick()
         composeRule.waitForIdle()
         assertTrue(manualRunTriggered)
+    }
+
+    @Test
+    fun `settings screen saves and clears personal user Gemini API key and model`() {
+        var latestSettings = ScannerSettings()
+
+        composeRule.setContent {
+            val state = androidx.compose.runtime.remember {
+                androidx.compose.runtime.mutableStateOf(latestSettings)
+            }
+            NetGuardProTheme {
+                SettingsScreen(
+                    strings = stringsFor(AppLanguage.ENGLISH),
+                    settings = state.value,
+                    userEmail = "user@example.com",
+                    cveCount = 50,
+                    isSyncingCves = false,
+                    onUpdateSettings = {
+                        latestSettings = it
+                        state.value = it
+                    },
+                    onSyncCveFeed = {},
+                    onSaveAndVerifyGeminiKey = { key, model ->
+                        val next = state.value.copy(userGeminiApiKey = key, userGeminiModel = model)
+                        latestSettings = next
+                        state.value = next
+                    }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("gemini_api_key_input").performScrollTo()
+            .performTextReplacement("AIzaPersonalUserKeyExample987654321")
+        composeRule.onNodeWithTag("gemini_model_input").performScrollTo()
+            .performTextReplacement("gemini-3.5-flash-lite")
+        composeRule.onNodeWithTag("save_gemini_key_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        assertEquals("AIzaPersonalUserKeyExample987654321", latestSettings.userGeminiApiKey)
+        assertEquals("gemini-3.5-flash-lite", latestSettings.userGeminiModel)
+        composeRule.onNodeWithTag("gemini_engine_mode_badge").assertTextContains("PERSONAL GEMINI KEY", substring = true)
+
+        composeRule.onNodeWithTag("clear_gemini_key_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals("", latestSettings.userGeminiApiKey)
+        assertEquals("AUTO", latestSettings.userGeminiModel)
+    }
+
+    @Test
+    fun `ai analysis tab displays engine indicator and navigates to configure personal Gemini key on error`() {
+        var configureClicked = false
+        val report = ScannerAndSecurityLogicTest.sampleScanReport()
+
+        composeRule.setContent {
+            NetGuardProTheme {
+                AiAnalysisTab(
+                    strings = stringsFor(AppLanguage.ENGLISH),
+                    report = report,
+                    aiState = AiReportUiState.Error("HTTP 403 App Check attestation error", isAppCheckOrAuthFailure = true),
+                    onRegenerate = {},
+                    usingPersonalGeminiKey = false,
+                    onConfigureAiKey = { configureClicked = true }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("ai_engine_indicator").assertTextContains("Built-in Firebase AI", substring = true)
+        composeRule.onNodeWithTag("configure_gemini_key_button").performClick()
+        composeRule.waitForIdle()
+        assertTrue(configureClicked)
     }
 }

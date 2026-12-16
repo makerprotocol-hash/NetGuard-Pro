@@ -34,6 +34,7 @@ import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import com.example.R
+import com.example.scanner.ScanServiceCoordinator
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -170,6 +171,7 @@ fun signOut(
                     Log.w(TAG, "Failed to clear credential state: ${e.javaClass.simpleName}")
                 }
             } finally {
+                runCatching { ScanServiceCoordinator.clearSessionCache() }
                 Firebase.auth.signOut()
                 onSignOutComplete()
             }

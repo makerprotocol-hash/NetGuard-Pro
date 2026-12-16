@@ -69,7 +69,15 @@ sealed interface AiReportUiState {
     data object Loading : AiReportUiState
     data class Streaming(val markdown: String) : AiReportUiState
     data class Success(val markdown: String) : AiReportUiState
-    data class Error(val message: String) : AiReportUiState
+    data class Error(val message: String, val isAppCheckOrAuthFailure: Boolean = false) : AiReportUiState
+}
+
+sealed interface GeminiKeyVerificationState {
+    data object Idle : GeminiKeyVerificationState
+    data object Verifying : GeminiKeyVerificationState
+    data class Verified(val resolvedModel: String) : GeminiKeyVerificationState
+    data object Cleared : GeminiKeyVerificationState
+    data class Failed(val message: String) : GeminiKeyVerificationState
 }
 
 data class ScanHistoryItem(
@@ -112,7 +120,7 @@ class MainViewModel(
     private val seeder: AssetCatalogSeeder
 ) : ViewModel() {
 
-    private val _settings = MutableStateFlow(prefsManager.loadSettings())
+    private val _settings = MutableStateFlow(prefsManager.loadSettings(currentUserId))
     val settings: StateFlow<ScannerSettings> = _settings.asStateFlow()
 
     val scanState: StateFlow<ScanExecutionState> = ScanServiceCoordinator.scanState
@@ -123,6 +131,9 @@ class MainViewModel(
 
     private val _aiState = MutableStateFlow<AiReportUiState>(AiReportUiState.Idle)
     val aiState: StateFlow<AiReportUiState> = _aiState.asStateFlow()
+
+    private val _geminiKeyVerification = MutableStateFlow<GeminiKeyVerificationState>(GeminiKeyVerificationState.Idle)
+    val geminiKeyVerification: StateFlow<GeminiKeyVerificationState> = _geminiKeyVerification.asStateFlow()
 
     private val _cveCount = MutableStateFlow(0)
     val cveCount: StateFlow<Int> = _cveCount.asStateFlow()
@@ -319,7 +330,7 @@ class MainViewModel(
         val cleanTarget = target.trim().ifBlank { _settings.value.lastTarget }
         val updatedSettings = _settings.value.copy(lastTarget = cleanTarget)
         _settings.value = updatedSettings
-        prefsManager.saveSettings(updatedSettings)
+        prefsManager.saveSettings(updatedSettings, currentUserId)
 
         activeAiJob?.cancel()
         ScanServiceCoordinator.startForegroundScan(
@@ -345,7 +356,7 @@ class MainViewModel(
                 _rootProbe.value = probe
                 val updated = _settings.value.copy(useRootMode = probe.rootGranted)
                 _settings.value = updated
-                prefsManager.saveSettings(updated)
+                prefsManager.saveSettings(updated, currentUserId)
                 val msg = if (probe.rootGranted) {
                     "Root Superuser Mode enabled (${probe.uidOutput})."
                 } else {
@@ -355,7 +366,7 @@ class MainViewModel(
             } else {
                 val updated = _settings.value.copy(useRootMode = false)
                 _settings.value = updated
-                prefsManager.saveSettings(updated)
+                prefsManager.saveSettings(updated, currentUserId)
                 _events.emit(ScannerUiEvent.ToastMessage("Switched to standard non-root mode."))
             }
         }
@@ -391,9 +402,15 @@ class MainViewModel(
 
     fun generateAiReport(report: ScanReport, angleInstruction: String? = null) {
         activeAiJob?.cancel()
+        val currentSettings = _settings.value
         activeAiJob = viewModelScope.launch {
             _aiState.value = AiReportUiState.Loading
-            geminiRepo.streamVulnerabilityReport(report, angleInstruction).collect { chunk ->
+            geminiRepo.streamVulnerabilityReport(
+                report = report,
+                angleInstruction = angleInstruction,
+                userApiKey = currentSettings.userGeminiApiKey,
+                preferredModel = currentSettings.userGeminiModel
+            ).collect { chunk ->
                 when (chunk) {
                     is AiStreamChunk.Streaming -> {
                         _aiState.value = AiReportUiState.Streaming(chunk.accumulatedMarkdown)
@@ -409,10 +426,44 @@ class MainViewModel(
                         firestoreRepo.updateAiReport(docId, chunk.markdown)
                     }
                     is AiStreamChunk.Error -> {
-                        _aiState.value = AiReportUiState.Error(chunk.message)
+                        _aiState.value = AiReportUiState.Error(
+                            message = chunk.message,
+                            isAppCheckOrAuthFailure = chunk.isAppCheckOrAuthFailure
+                        )
                     }
                 }
             }
+        }
+    }
+
+    fun verifyAndSaveGeminiKey(rawApiKey: String, preferredModel: String) {
+        val cleanKey = rawApiKey.trim()
+        val cleanModel = preferredModel.trim().ifBlank { "AUTO" }
+        val updated = _settings.value.copy(
+            userGeminiApiKey = cleanKey,
+            userGeminiModel = cleanModel
+        )
+        _settings.value = updated
+        prefsManager.saveSettings(updated, currentUserId)
+
+        if (cleanKey.isBlank()) {
+            _geminiKeyVerification.value = GeminiKeyVerificationState.Cleared
+            _events.tryEmit(ScannerUiEvent.ToastMessage("Personal Gemini key cleared. Using built-in Firebase AI Logic."))
+            return
+        }
+
+        viewModelScope.launch {
+            _geminiKeyVerification.value = GeminiKeyVerificationState.Verifying
+            geminiRepo.verifyPersonalGeminiKey(cleanKey, cleanModel)
+                .onSuccess { resolvedModel ->
+                    _geminiKeyVerification.value = GeminiKeyVerificationState.Verified(resolvedModel)
+                    _events.tryEmit(ScannerUiEvent.ToastMessage("Personal Gemini key verified ($resolvedModel)."))
+                }
+                .onFailure { err ->
+                    val msg = err.localizedMessage ?: "Could not verify Gemini key."
+                    _geminiKeyVerification.value = GeminiKeyVerificationState.Failed(msg)
+                    _events.tryEmit(ScannerUiEvent.ToastMessage("Key saved locally, verification failed: $msg"))
+                }
         }
     }
 
@@ -443,7 +494,7 @@ class MainViewModel(
     fun updateSettings(newSettings: ScannerSettings) {
         val previous = _settings.value
         _settings.value = newSettings
-        prefsManager.saveSettings(newSettings)
+        prefsManager.saveSettings(newSettings, currentUserId)
         val scheduleChanged = previous.scheduledScansEnabled != newSettings.scheduledScansEnabled ||
             previous.scheduledIntervalHours != newSettings.scheduledIntervalHours ||
             previous.scheduledProfile != newSettings.scheduledProfile ||

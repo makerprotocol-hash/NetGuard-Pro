@@ -1,5 +1,6 @@
 package com.example
 
+import com.example.data.remote.GeminiAnalysisRepository
 import com.example.data.remote.maskEmailForLogs
 import com.example.data.remote.maskUidForLogs
 import com.example.export.ReportExporter
@@ -263,6 +264,15 @@ class ScannerAndSecurityLogicTest {
         assertFalse(DeviceClassifier.isRandomizedMac("A4:83:E7:11:22:33"))
         assertEquals("Private Wi-Fi MAC (Phone/Tablet)", DeviceClassifier.lookupVendor("02:99:88:77:66:55"))
         assertEquals("Apple", DeviceClassifier.lookupVendor("a4-83-e7-11-22-33"))
+    }
+
+    @Test
+    fun `gemini error sanitizer masks personal API keys and query secrets`() {
+        val leaked = "HTTP 403 for AIzaSyDummySecretTokenValue1234567890?key=abc123"
+        val sanitized = GeminiAnalysisRepository.sanitizeApiKeyError(leaked, "AIzaSyDummySecretTokenValue1234567890")
+        assertFalse(sanitized.contains("AIzaSyDummySecretTokenValue1234567890"))
+        assertFalse(sanitized.contains("key=abc123"))
+        assertTrue(sanitized.contains("[REDACTED_KEY]"))
     }
 
     companion object {

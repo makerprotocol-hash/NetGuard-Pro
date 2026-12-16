@@ -95,6 +95,14 @@ object ScanServiceCoordinator {
         }
     }
 
+    fun clearSessionCache() {
+        _latestCompletedReport.value = null
+        _lastKnownPartialHosts.value = emptyList()
+        if (_scanState.value !is ScanExecutionState.Scanning) {
+            _scanState.value = ScanExecutionState.Idle
+        }
+    }
+
     fun startForegroundScan(
         context: Context,
         target: String,

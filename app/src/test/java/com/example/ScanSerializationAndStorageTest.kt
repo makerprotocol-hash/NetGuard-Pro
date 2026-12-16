@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.CveEntity
 import com.example.data.local.LocalScanEntity
 import com.example.data.local.NetGuardDatabase
+import com.example.data.remote.GeminiAnalysisRepository
 import com.example.export.ReportExporter
 import com.example.model.CveMatch
 import com.example.model.DnsRecordEntry
@@ -225,5 +226,39 @@ class ScanSerializationAndStorageTest {
         val matches = cveDao.findMatches(22, "ssh")
         assertEquals(1, matches.size)
         assertEquals("CVE-2024-0001", matches.first().cveId)
+    }
+
+    @Test
+    fun `gemini catalog selector picks latest generateContent flash model and SSE parser skips thoughts`() {
+        val catalog = """
+            {
+              "models": [
+                {"name": "models/text-embedding-004", "supportedGenerationMethods": ["embedContent"]},
+                {"name": "models/gemini-3.5-flash-lite", "supportedGenerationMethods": ["generateContent"]},
+                {"name": "models/gemini-4-hydrogen", "supportedGenerationMethods": ["generateContent"]},
+                {"name": "models/gemini-3.1-flash-tts-preview", "supportedGenerationMethods": ["generateContent"]},
+                {"name": "models/gemini-4-argon", "supportedGenerationMethods": ["generateContent"]}
+              ]
+            }
+        """.trimIndent()
+
+        assertEquals(
+            "gemini-4-hydrogen",
+            GeminiAnalysisRepository.pickBestGeminiModelFromCatalog(catalog, "AUTO")
+        )
+        assertEquals(
+            "gemini-3.5-flash-lite",
+            GeminiAnalysisRepository.pickBestGeminiModelFromCatalog(catalog, "gemini-3.5-flash-lite")
+        )
+        assertNull(GeminiAnalysisRepository.pickBestGeminiModelFromCatalog("{}", "AUTO"))
+
+        val sseJson = """
+            {"candidates":[{"content":{"parts":[
+              {"thought":true,"text":"internal reasoning"},
+              {"text":"## Executive Summary\n"},
+              {"text":"Low risk."}
+            ]}}]}
+        """.trimIndent()
+        assertEquals("## Executive Summary\nLow risk.", GeminiAnalysisRepository.parseSseDataLineDelta(sseJson))
     }
 }
