@@ -1,6 +1,0 @@
-{
-  "name": "NetGuard Pro",
-  "description": "Network security scanner Android app with port discovery, service fingerprinting, SSL/TLS inspection, HTTP security headers analysis, DNS resolution, local network audit, CVE correlation, and AI vulnerability reporting.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}

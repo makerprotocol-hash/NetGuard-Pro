@@ -723,17 +723,17 @@ fun SettingsScreen(
                         onClick = {
                             runCatching {
                                 context.startActivity(
-                                    Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/apikey"))
+                                    Intent(Intent.ACTION_VIEW, Uri.parse("https://ai.google.dev/gemini-api/docs/api-key"))
                                 )
                             }
                         },
-                        modifier = Modifier.testTag("open_aistudio_apikey_button")
+                        modifier = Modifier.testTag("open_gemini_apikey_docs_button")
                     ) {
                         Text("Get Free Key")
                     }
                 }
                 Text(
-                    text = "Each signed-in account can use its own Google AI Studio Gemini API key (encrypted per user with AndroidKeyStore AES-256-GCM). Leave blank to use built-in Firebase AI Logic.",
+                    text = "Each signed-in account can use its own personal Gemini API key (encrypted per user with AndroidKeyStore AES-256-GCM). Leave blank to use the built-in cloud AI engine.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

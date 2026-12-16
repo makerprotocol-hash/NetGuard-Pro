@@ -148,7 +148,7 @@ class GeminiAnalysisRepository(
 
             val diagnosticHint = when {
                 isAppCheckOrAuth ->
-                    "$rawDetail\n\nTip: If you installed this APK from GitHub or outside AI Studio, add your own free Google AI Studio Gemini API key in Settings to run AI analysis on your personal account."
+                    "$rawDetail\n\nTip: Add your own personal Gemini API key in Settings to run AI vulnerability analysis on your own account quota."
                 rawDetail.contains("Unable to resolve host", ignoreCase = true) ||
                     rawDetail.contains("network", ignoreCase = true) ->
                     "$rawDetail\n\nHint: An active internet connection is required for cloud AI vulnerability analysis."
@@ -385,7 +385,7 @@ class GeminiAnalysisRepository(
             400 -> "Personal Gemini API rejected request (HTTP 400): $detail"
             401, 403 -> "Your personal Gemini API key was rejected (HTTP $code). Verify or replace your key in Settings.\n\nDetail: $detail"
             404 -> "Selected Gemini model was not found on your API key (HTTP 404). Try switching Model to AUTO in Settings."
-            429 -> "Your personal Gemini API quota/rate limit was exceeded (HTTP 429). Wait a moment or check your Google AI Studio quota."
+            429 -> "Your personal Gemini API quota/rate limit was exceeded (HTTP 429). Wait a moment or check your Gemini API quota."
             else -> "Personal Gemini API error (HTTP $code): $detail"
         }
     }

@@ -26,4 +26,6 @@ my-upload-key.jks
 app/google-services.json
 app/src/main/res/values/firebase_applet_config.xml
 .build-outputs/
+metadata.json
+walkthrough.md
 *-debug.log

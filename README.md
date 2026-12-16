@@ -106,7 +106,7 @@ To keep private project credentials out of public version control, `.gitignore` 
    cp app/google-services.example.json app/google-services.json
    cp app/firebase_applet_config.example.xml app/src/main/res/values/firebase_applet_config.xml
    ```
-2. Optional Shodan/Censys keys are entered inside **Settings &rarr; Threat Intelligence API Keys** at runtime and encrypted on-device with hardware-backed **AndroidKeyStore AES-256-GCM** (no API key required in `.env` for Gemini AI, which uses Firebase AI Logic + App Check).
+2. Optional personal Gemini, Shodan, and Censys keys are entered inside **Settings** at runtime and encrypted per user on-device with hardware-backed **AndroidKeyStore AES-256-GCM** (no API keys required in `.env`).
 3. If migrating an existing clone that previously tracked real Firebase configs or keystores, untrack them before pushing:
    ```bash
    git rm --cached app/google-services.json app/src/main/res/values/firebase_applet_config.xml debug.keystore debug.keystore.base64
